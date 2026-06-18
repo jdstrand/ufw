@@ -33,6 +33,13 @@ done
 RULES_PATH="${DATA_DIR}#CONFIG_PREFIX#/ufw"
 USER_PATH="${DATA_DIR}#CONFIG_PREFIX#/ufw"
 
+# Default to iptables backend for backwards compatibility
+FIREWALL_BACKEND="${FIREWALL_BACKEND:-iptables}"
+
+# ---------------------------------------------------------------------------
+# iptables backend functions
+# ---------------------------------------------------------------------------
+
 flush_builtins() {
     error=""
     execs="iptables"
@@ -107,7 +114,7 @@ delete_chains() {
     done
 }
 
-ufw_start() {
+ipt_ufw_start() {
     out=""
     if [ "$ENABLED" = "yes" ] || [ "$ENABLED" = "YES" ]; then
         if iptables -L ufw-user-input -n >/dev/null 2>&1 ; then
@@ -277,14 +284,7 @@ ufw_start() {
 "COMMIT\n" $DEFAULT_INPUT_POLICY $DEFAULT_OUTPUT_POLICY $DEFAULT_FORWARD_POLICY | $exe-restore -n || error="yes"
             fi
 
-            # now ip[6]tables-restore before*.rules. This resets the following
-            # chains:
-            #   ufw-before-input
-            #   ufw-before-output
-            #   ufw-before-forward
-            #
-            # and sets the following:
-            #   ufw-not-local
+            # now ip[6]tables-restore before*.rules
             if [ -s "$BEFORE_RULES" ]; then
                 if ! $exe-restore -n < "$BEFORE_RULES" ; then
                     out="${out}\nProblem running '$BEFORE_RULES'"
@@ -295,11 +295,7 @@ ufw_start() {
                 error="yes"
             fi
 
-            # now ip[6]tables-restore after*.rules. This resets the following
-            # chains:
-            #   ufw-after-input
-            #   ufw-after-output
-            #   ufw-after-forward
+            # now ip[6]tables-restore after*.rules
             if [ -s "$AFTER_RULES" ]; then
                 if ! $exe-restore -n < "$AFTER_RULES" ; then
                     out="${out}\nProblem running '$AFTER_RULES'"
@@ -326,27 +322,11 @@ ufw_start() {
 "COMMIT\n" | $exe-restore -n || error="yes"
                 fi
 
-                # now ip[6]tables-restore user*.rules. This resets the following
-                # chains:
-                #   ufw-before-logging-input
-                #   ufw-before-logging-output
-                #   ufw-before-logging-forward
-                #   ufw-after-logging-input
-                #   ufw-after-logging-output
-                #   ufw-after-logging-forward
-                #   ufw-logging-deny
-                #   ufw-logging-allow
-                #   ufw-after-input
-                #   ufw-after-output
-                #   ufw-after-forward
-                #   ufw-user-limit
-                #   ufw-user-limit-accept
                 if ! $exe-restore -n < "$USER_RULES" ; then
                     out="${out}\nProblem running '$USER_RULES'"
                     error="yes"
                 fi
 
-                # now hooks these into the primary chains
                 printf "*filter\n"\
 "-A ufw${type}-before-input -j ufw${type}-user-input\n"\
 "-A ufw${type}-before-output -j ufw${type}-user-output\n"\
@@ -374,8 +354,6 @@ ufw_start() {
                 forward_pol="DROP"
             fi
 
-            # Since we're setting the default policy last, '-n/--noflush' is
-            # important here so we don't undo what we've loaded so far.
             printf "*filter\n"\
 "# builtin chains\n"\
 ":INPUT %s [0:0]\n"\
@@ -407,7 +385,7 @@ ufw_start() {
     fi
 }
 
-ufw_stop() {
+ipt_ufw_stop() {
     if [ "$1" != "--force" ] && [ "$ENABLED" != "yes" ] && [ "$ENABLED" != "YES" ]; then
         echo "Skip stopping firewall: ufw (not enabled)"
         return 0
@@ -463,6 +441,236 @@ ufw_stop() {
     return 0
 }
 
+ipt_ufw_status() {
+    iptables -L ufw-user-input -n >/dev/null 2>&1 || {
+        echo "Firewall is not running"
+        return 3
+    }
+
+    if [ "$IPV6" = "yes" ] || [ "$IPV6" = "YES" ]; then
+        ip6tables -L ufw6-user-input -n >/dev/null 2>&1 || {
+            echo "Firewall in inconsistent state (IPv6 enabled but not running)"
+            return 4
+        }
+    fi
+
+    echo "Firewall is running"
+    return 0
+}
+
+# ---------------------------------------------------------------------------
+# nftables backend functions
+# ---------------------------------------------------------------------------
+
+# Translate DROP/ACCEPT/REJECT policy to nftables policy keyword.
+# nftables base chain policy only supports accept/drop; REJECT is handled
+# by an explicit reject statement appended after the sub-chain jumps.
+_nft_base_policy() {
+    case "$1" in
+        ACCEPT) echo "accept" ;;
+        *)      echo "drop"   ;;  # DROP and REJECT both use drop as base policy
+    esac
+}
+
+nft_ufw_start() {
+    out=""
+    if [ "$ENABLED" = "yes" ] || [ "$ENABLED" = "YES" ]; then
+        if nft list chain inet ufw ufw-user-input >/dev/null 2>&1 ; then
+            echo "Firewall already started, use 'force-reload'"
+            return 0
+        fi
+
+        if [ -x "$RULES_PATH/before.init" ]; then
+            if ! "$RULES_PATH/before.init" start ; then
+                error="yes"
+                out="${out}\n'$RULES_PATH/before.init start' exited with error"
+            fi
+        fi
+
+        input_pol=$(_nft_base_policy "$DEFAULT_INPUT_POLICY")
+        output_pol=$(_nft_base_policy "$DEFAULT_OUTPUT_POLICY")
+        forward_pol=$(_nft_base_policy "$DEFAULT_FORWARD_POLICY")
+
+        # Create the ufw table with all required chains and hooks
+        nft -f - <<EOF || error="yes"
+table inet ufw {
+    # Base chains with netfilter hooks
+    chain input {
+        type filter hook input priority 0; policy ${input_pol};
+        jump ufw-before-input
+        jump ufw-user-input
+        jump ufw-after-input
+        jump ufw-track-input
+    }
+    chain output {
+        type filter hook output priority 0; policy ${output_pol};
+        jump ufw-before-output
+        jump ufw-user-output
+        jump ufw-after-output
+        jump ufw-track-output
+    }
+    chain forward {
+        type filter hook forward priority 0; policy ${forward_pol};
+        jump ufw-before-forward
+        jump ufw-user-forward
+        jump ufw-after-forward
+        jump ufw-track-forward
+    }
+
+    # Phase sub-chains (populated by before.nft, user.nft, after.nft)
+    chain ufw-before-input  {}
+    chain ufw-before-output {}
+    chain ufw-before-forward {}
+    chain ufw-user-input  {}
+    chain ufw-user-output {}
+    chain ufw-user-forward {}
+    chain ufw-after-input  {}
+    chain ufw-after-output {}
+    chain ufw-after-forward {}
+
+    # Tracking chain: accept new connections when policy is ACCEPT
+    chain ufw-track-input  {}
+    chain ufw-track-output {}
+    chain ufw-track-forward {}
+}
+EOF
+
+        # Handle REJECT policies: append explicit reject statement
+        if [ "$DEFAULT_INPUT_POLICY" = "REJECT" ]; then
+            nft add rule inet ufw input reject || error="yes"
+        fi
+        if [ "$DEFAULT_OUTPUT_POLICY" = "REJECT" ]; then
+            nft add rule inet ufw output reject || error="yes"
+        fi
+        if [ "$DEFAULT_FORWARD_POLICY" = "REJECT" ]; then
+            nft add rule inet ufw forward reject || error="yes"
+        fi
+
+        # Handle ACCEPT policies: track new connections via conntrack.
+        # NOTE: the ufw-track-* chains are owned by ufw and are flushed and
+        # rebuilt by the Python backend's update_logging() (which re-adds this
+        # 'ct state new accept' along with the configured log statements). This
+        # boot-time setup keeps the chains correct when started directly via
+        # ufw-init without a subsequent update_logging() call.
+        if [ "$DEFAULT_INPUT_POLICY" = "ACCEPT" ]; then
+            nft add rule inet ufw ufw-track-input \
+                ct state new accept || error="yes"
+        fi
+        if [ "$DEFAULT_OUTPUT_POLICY" = "ACCEPT" ]; then
+            nft add rule inet ufw ufw-track-output \
+                ct state new accept || error="yes"
+        fi
+        if [ "$DEFAULT_FORWARD_POLICY" = "ACCEPT" ]; then
+            nft add rule inet ufw ufw-track-forward \
+                ct state new accept || error="yes"
+        fi
+
+        # Load before rules
+        BEFORE_RULES="$RULES_PATH/before.nft"
+        if [ -s "$BEFORE_RULES" ]; then
+            if ! nft -f "$BEFORE_RULES" ; then
+                out="${out}\nProblem running '$BEFORE_RULES'"
+                error="yes"
+            fi
+        else
+            out="${out}\nCouldn't find '$BEFORE_RULES'"
+            error="yes"
+        fi
+
+        # Load user rules
+        USER_RULES="$USER_PATH/user.nft"
+        if [ -s "$USER_RULES" ]; then
+            if ! nft -f "$USER_RULES" ; then
+                out="${out}\nProblem running '$USER_RULES'"
+                error="yes"
+            fi
+        else
+            out="${out}\nCouldn't find '$USER_RULES'"
+            error="yes"
+        fi
+
+        # Load after rules
+        AFTER_RULES="$RULES_PATH/after.nft"
+        if [ -s "$AFTER_RULES" ]; then
+            if ! nft -f "$AFTER_RULES" ; then
+                out="${out}\nProblem running '$AFTER_RULES'"
+                error="yes"
+            fi
+        else
+            out="${out}\nCouldn't find '$AFTER_RULES'"
+            error="yes"
+        fi
+
+        if [ ! -z "$IPT_SYSCTL" ] && [ -s "$IPT_SYSCTL" ]; then
+            sysctl -e -q -p $IPT_SYSCTL || true
+        fi
+
+        if [ -x "$RULES_PATH/after.init" ]; then
+            if ! "$RULES_PATH/after.init" start ; then
+                error="yes"
+                out="${out}\n'$RULES_PATH/after.init start' exited with error"
+            fi
+        fi
+
+        if [ "$error" = "yes" ]; then
+            /bin/echo -e "$out"
+            return 1
+        fi
+    else
+        out="Skip starting firewall: ufw (not enabled)"
+    fi
+    if [ ! -z "$out" ]; then
+        /bin/echo -e "$out"
+    fi
+}
+
+nft_ufw_stop() {
+    if [ "$1" != "--force" ] && [ "$ENABLED" != "yes" ] && [ "$ENABLED" != "YES" ]; then
+        echo "Skip stopping firewall: ufw (not enabled)"
+        return 0
+    fi
+
+    if [ -x "$RULES_PATH/before.init" ]; then
+        "$RULES_PATH/before.init" stop || true
+    fi
+
+    # Remove the entire ufw table; ignore error if it doesn't exist
+    nft delete table inet ufw 2>/dev/null || true
+
+    if [ -x "$RULES_PATH/after.init" ]; then
+        "$RULES_PATH/after.init" stop || true
+    fi
+
+    return 0
+}
+
+nft_ufw_status() {
+    nft list chain inet ufw ufw-user-input >/dev/null 2>&1 || {
+        echo "Firewall is not running"
+        return 3
+    }
+    echo "Firewall is running"
+    return 0
+}
+
+# ---------------------------------------------------------------------------
+# Public dispatch functions
+# ---------------------------------------------------------------------------
+
+ufw_start() {
+    case "$FIREWALL_BACKEND" in
+        nftables) nft_ufw_start "$@" ;;
+        *)        ipt_ufw_start "$@" ;;
+    esac
+}
+
+ufw_stop() {
+    case "$FIREWALL_BACKEND" in
+        nftables) nft_ufw_stop "$@" ;;
+        *)        ipt_ufw_stop "$@" ;;
+    esac
+}
+
 ufw_reload() {
     if [ "$ENABLED" = "yes" ] || [ "$ENABLED" = "YES" ]; then
         if [ -x "$RULES_PATH/before.init" ]; then
@@ -487,21 +695,8 @@ ufw_reload() {
 }
 
 ufw_status() {
-    err=""
-    iptables -L ufw-user-input -n >/dev/null 2>&1 || {
-        echo "Firewall is not running"
-        return 3
-    }
-
-    if [ "$IPV6" = "yes" ] || [ "$IPV6" = "YES" ]; then
-        ip6tables -L ufw6-user-input -n >/dev/null 2>&1 || {
-            # unknown state: ipv4 ok, but ipv6 isn't
-            echo "Firewall in inconsistent state (IPv6 enabled but not running)"
-            return 4
-        }
-    fi
-
-    echo "Firewall is running"
-    return 0
+    case "$FIREWALL_BACKEND" in
+        nftables) nft_ufw_status "$@" ;;
+        *)        ipt_ufw_status "$@" ;;
+    esac
 }
-
