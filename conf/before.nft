@@ -1,0 +1,103 @@
+#
+# before.nft
+#
+# Rules that should be run before the ufw command line added rules. Custom
+# rules should be added to one of these chains:
+#   ufw-before-input
+#   ufw-before-output
+#   ufw-before-forward
+#
+# This file uses nftables syntax. The inet family handles both IPv4 and IPv6.
+#
+
+# Don't delete these required lines, otherwise there will be errors
+table inet ufw {
+    chain ufw-before-input {
+    }
+    chain ufw-before-output {
+    }
+    chain ufw-before-forward {
+    }
+}
+# End required lines
+
+table inet ufw {
+    chain ufw-before-input {
+        # allow all on loopback
+        iifname "lo" accept
+
+        # quickly process packets for which we already have a connection
+        ct state related,established accept
+
+        # drop INVALID packets
+        # (logging of these is managed by ufw's log level, not here)
+        ct state invalid drop
+
+        # ok icmp codes for INPUT (IPv4)
+        ip protocol icmp icmp type { destination-unreachable, time-exceeded, parameter-problem, echo-request } accept
+
+        # ok icmpv6 codes for INPUT (RFC 4890, 4.4.1 and 4.4.2)
+        # multicast ping replies have no associated connection so allow before
+        # the INVALID check above
+        ip6 nexthdr icmpv6 icmpv6 type echo-reply accept
+        ip6 nexthdr icmpv6 icmpv6 type { destination-unreachable, packet-too-big, time-exceeded, parameter-problem, echo-request } accept
+        # NDP messages must arrive with hop-limit 255
+        ip6 nexthdr icmpv6 icmpv6 type { nd-router-solicit, nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert } ip6 hoplimit 255 accept
+        # IND solicitation / advertisement
+        ip6 nexthdr icmpv6 icmpv6 type 141 ip6 hoplimit 255 accept
+        ip6 nexthdr icmpv6 icmpv6 type 142 ip6 hoplimit 255 accept
+        # MLD (source must be link-local or unspecified)
+        ip6 nexthdr icmpv6 ip6 saddr fe80::/10 icmpv6 type { mld-listener-query, mld-listener-report, mld-listener-done, 143 } accept
+        # SEND certificate path solicitation / advertisement
+        ip6 nexthdr icmpv6 icmpv6 type { 148, 149 } ip6 hoplimit 255 accept
+        # MR advertisement / solicitation / termination (link-local, hl=1)
+        ip6 nexthdr icmpv6 ip6 saddr fe80::/10 ip6 hoplimit 1 icmpv6 type { 151, 152, 153 } accept
+        # Home Agent Address Discovery, Mobile Prefix
+        ip6 nexthdr icmpv6 icmpv6 type { 144, 145, 146, 147 } accept
+        # drop packets with RH0 headers (IPv6)
+        ip6 nexthdr ipv6-route drop
+
+        # allow DHCPv4 client
+        udp sport 67 udp dport 68 accept
+        # allow DHCPv6 client (link-local only)
+        ip6 saddr fe80::/10 ip6 daddr fe80::/10 udp sport 547 udp dport 546 accept
+
+        # allow MULTICAST mDNS for service discovery
+        udp daddr 224.0.0.251 udp dport 5353 accept
+        ip6 daddr ff02::fb     udp dport 5353 accept
+
+        # allow MULTICAST UPnP for service discovery
+        udp daddr 239.255.255.250 udp dport 1900 accept
+        ip6 daddr ff02::f         udp dport 1900 accept
+
+        # drop non-local unicast packets
+        fib daddr type != { local, multicast, broadcast } drop
+    }
+
+    chain ufw-before-output {
+        # allow all on loopback
+        oifname "lo" accept
+
+        # quickly process packets for which we already have a connection
+        ct state related,established accept
+
+        # ok icmpv6 codes for OUTPUT (RFC 4890, 4.4.1 and 4.4.2)
+        ip6 nexthdr icmpv6 icmpv6 type { destination-unreachable, packet-too-big, time-exceeded, parameter-problem, echo-request, echo-reply } accept
+        ip6 nexthdr icmpv6 icmpv6 type { nd-router-solicit, nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert } ip6 hoplimit 255 accept
+        ip6 nexthdr icmpv6 icmpv6 type { 141, 142 } ip6 hoplimit 255 accept
+        ip6 nexthdr icmpv6 ip6 saddr fe80::/10 icmpv6 type { mld-listener-query, mld-listener-report, mld-listener-done, 143 } accept
+        ip6 nexthdr icmpv6 icmpv6 type { 148, 149 } ip6 hoplimit 255 accept
+        ip6 nexthdr icmpv6 ip6 saddr fe80::/10 ip6 hoplimit 1 icmpv6 type { 151, 152, 153 } accept
+    }
+
+    chain ufw-before-forward {
+        # quickly process packets for which we already have a connection
+        ct state related,established accept
+
+        # ok icmp codes for FORWARD
+        ip protocol icmp icmp type { destination-unreachable, time-exceeded, parameter-problem, echo-request } accept
+
+        # ok icmpv6 codes for FORWARD (RFC 4890, 4.3.1 and 4.3.2)
+        ip6 nexthdr icmpv6 icmpv6 type { destination-unreachable, packet-too-big, time-exceeded, parameter-problem, echo-request, echo-reply } accept
+    }
+}

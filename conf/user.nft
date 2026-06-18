@@ -1,0 +1,9 @@
+# ufw-nftables user rules
+# This file is managed by ufw. Do not edit directly.
+# Rules are defined using ### tuple ### comments which ufw parses to
+# reconstruct the logical rule set. The nftables statements below each
+# tuple are regenerated from those tuples on every ufw invocation.
+
+### RULES ###
+
+### END RULES ###
