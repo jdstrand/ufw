@@ -34,6 +34,7 @@ trans_dir = share_dir
 config_dir = "#CONFIG_PREFIX#"
 prefix_dir = "#PREFIX#"
 iptables_dir = "#IPTABLES_DIR#"
+nftables_dir = "#NFTABLES_DIR#"
 do_checks = True
 
 
