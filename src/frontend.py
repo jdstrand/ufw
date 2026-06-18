@@ -26,6 +26,7 @@ from ufw.common import UFWError, UFWRule
 import ufw.util
 from ufw.util import error, warn, msg
 from ufw.backend_iptables import UFWBackendIptables
+from ufw.backend_nftables import UFWBackendNftables
 import ufw.parser
 import ufw.common
 import ufw.applications
@@ -207,9 +208,21 @@ class UFWFrontend:
         rootdir: Optional[str] = None,
         datadir: Optional[str] = None,
     ) -> None:
+        if backend_type is None:
+            backend_type = ufw.util.get_firewall_backend(
+                ufw.util._findpath(ufw.common.config_dir, datadir)
+            )
+
         if backend_type == "iptables":
             try:
                 self.backend = UFWBackendIptables(
+                    dryrun, rootdir=rootdir, datadir=datadir
+                )
+            except Exception:  # pragma: no cover
+                raise
+        elif backend_type == "nftables":
+            try:
+                self.backend = UFWBackendNftables(
                     dryrun, rootdir=rootdir, datadir=datadir
                 )
             except Exception:  # pragma: no cover
