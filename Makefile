@@ -19,6 +19,10 @@ TMPDIR = ./tmp
 IPTABLES_DIR ?= $(shell for dir in /usr/sbin /sbin /usr/bin /bin /usr/local/sbin /usr/local/bin; do \
 	if [ -x $$dir/iptables ]; then echo $$dir; break; fi; done)
 
+# Find nftables location
+NFTABLES_DIR ?= $(shell for dir in /usr/sbin /sbin /usr/bin /bin /usr/local/sbin /usr/local/bin; do \
+	if [ -x $$dir/nft ]; then echo $$dir; break; fi; done)
+
 # Get version from setup.cfg
 VERSION := $(shell grep '^version = ' setup.cfg | cut -d' ' -f3)
 
@@ -75,6 +79,7 @@ build:
 	sed -i 's|#STATE_PREFIX#|$(LIBDIR)/ufw|g' $(STAGE_DIR)/src/common.py
 	sed -i 's|#PREFIX#|$(PREFIX)|g' $(STAGE_DIR)/src/common.py
 	sed -i 's|#IPTABLES_DIR#|$(IPTABLES_DIR)|g' $(STAGE_DIR)/src/common.py
+	sed -i 's|#NFTABLES_DIR#|$(NFTABLES_DIR)|g' $(STAGE_DIR)/src/common.py
 	sed -i 's|#SHARE_DIR#|$(DATADIR)/ufw|g' $(STAGE_DIR)/src/common.py
 	@if [ -n "$$UFW_SKIP_CHECKS" ]; then \
 		echo "Updating do_checks"; \
@@ -155,6 +160,9 @@ install: build
 	install -m 640 $(STAGE_DIR)/conf/after6.rules $(DESTDIR)$(SYSCONFDIR)/ufw/
 	install -m 640 $(STAGE_DIR)/conf/user.rules $(DESTDIR)$(SYSCONFDIR)/ufw/
 	install -m 640 $(STAGE_DIR)/conf/user6.rules $(DESTDIR)$(SYSCONFDIR)/ufw/
+	install -m 640 $(STAGE_DIR)/conf/before.nft $(DESTDIR)$(SYSCONFDIR)/ufw/
+	install -m 640 $(STAGE_DIR)/conf/after.nft $(DESTDIR)$(SYSCONFDIR)/ufw/
+	install -m 640 $(STAGE_DIR)/conf/user.nft $(DESTDIR)$(SYSCONFDIR)/ufw/
 	install -m 640 $(STAGE_DIR)/src/before.init $(DESTDIR)$(SYSCONFDIR)/ufw/
 	install -m 640 $(STAGE_DIR)/src/after.init $(DESTDIR)$(SYSCONFDIR)/ufw/
 
@@ -170,6 +178,11 @@ install: build
 	install -m 644 $(STAGE_DIR)/conf/after6.rules $(DESTDIR)$(DATADIR)/ufw/iptables/
 	install -m 644 $(STAGE_DIR)/conf/user.rules $(DESTDIR)$(DATADIR)/ufw/iptables/
 	install -m 644 $(STAGE_DIR)/conf/user6.rules $(DESTDIR)$(DATADIR)/ufw/iptables/
+
+	install -d $(DESTDIR)$(DATADIR)/ufw/nftables
+	install -m 644 $(STAGE_DIR)/conf/before.nft $(DESTDIR)$(DATADIR)/ufw/nftables/
+	install -m 644 $(STAGE_DIR)/conf/after.nft $(DESTDIR)$(DATADIR)/ufw/nftables/
+	install -m 644 $(STAGE_DIR)/conf/user.nft $(DESTDIR)$(DATADIR)/ufw/nftables/
 
 	# Install translations if they exist
 	@if [ -d "$(STAGE_DIR)/locales/mo" ] && [ -n "$$(ls -A $(STAGE_DIR)/locales/mo 2>/dev/null)" ]; then \
