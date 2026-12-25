@@ -15,6 +15,9 @@
 # along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #
 
+import contextlib
+import errno
+import io
 import unittest
 import unittest.mock
 import tests.unit.support
@@ -1772,6 +1775,114 @@ class ResetTestCase(BackendIptablesTestBase):
         res = self.backend.reset()
         self.assertTrue("is world writable" in res, res)
         self.assertTrue("is world readable" in res, res)
+
+    def test_reset_installs_pristine_files_atomically(self):
+        """Test reset() - pristine files staged + renamed in"""
+        f = self.backend.files["rules"]
+        os.chmod(f, 0o640)
+        with open(f, "w") as fd:
+            fd.write("not pristine\n")
+
+        res = self.backend.reset()
+        self.assertTrue("Backing up" in res, res)
+
+        # pristine content is in place, keeping the pre-reset mode
+        with open(f) as fd:
+            content = fd.read()
+        self.assertTrue("COMMIT" in content, content)
+        self.assertFalse("not pristine" in content, content)
+        self.assertEqual(os.stat(f).st_mode & 0o7777, 0o640)
+
+        # the old content lives on in the timestamped backup
+        d = os.path.dirname(f)
+        backups = [
+            fn for fn in os.listdir(d) if fn.startswith(os.path.basename(f) + ".")
+        ]
+        self.assertEqual(len(backups), 1, backups)
+        with open(os.path.join(d, backups[0])) as fd:
+            self.assertEqual(fd.read(), "not pristine\n")
+
+        # and no staging tempfile is left behind
+        leaks = [fn for fn in os.listdir(d) if fn.startswith(".")]
+        self.assertEqual(leaks, [])
+
+    def test_reset_staging_failure_cleans_up(self):
+        """Test reset() - a failed staging copy leaves no tempfile behind
+        and every live rules file still in place (hard-link backups)"""
+        f = self.backend.files["rules"]
+        with open(f, "w") as fd:
+            fd.write("pre-reset content\n")
+
+        with unittest.mock.patch("shutil.copymode", side_effect=OSError("boom")):
+            self.assertRaises(OSError, self.backend.reset)
+        d = os.path.dirname(f)
+        leaks = [fn for fn in os.listdir(d) if fn.startswith(".")]
+        self.assertEqual(leaks, [])
+
+        # an interrupted reset must not leave the live path missing
+        for i in self.backend.files:
+            if self.backend.files[i].endswith(".rules"):
+                self.assertTrue(
+                    os.path.exists(self.backend.files[i]), self.backend.files[i]
+                )
+        with open(f) as fd:
+            self.assertEqual(fd.read(), "pre-reset content\n")
+
+    def test_reset_mount_point_files(self):
+        """Test reset() - rules files that are mount points (eg, bind-mounted
+        files) are backed up by copy and reinstalled in place"""
+        f = self.backend.files["rules"]
+        os.chmod(f, 0o640)
+        with open(f, "w") as fd:
+            fd.write("not pristine\n")
+        orig_ino = os.stat(f).st_ino
+
+        # link(2) from a mount point fails with EXDEV, rename(2) onto one
+        # with EBUSY
+        with unittest.mock.patch("os.link", side_effect=OSError(errno.EXDEV, "xdev")):
+            with unittest.mock.patch(
+                "os.rename", side_effect=OSError(errno.EBUSY, "busy")
+            ):
+                err = io.StringIO()
+                with contextlib.redirect_stderr(err):
+                    res = self.backend.reset()
+        self.assertTrue("Backing up" in res, res)
+        self.assertIn(
+            "WARN: '%s' is a mount point: updating in place (not atomic)\n" % (f),
+            err.getvalue(),
+        )
+
+        with open(f) as fd:
+            content = fd.read()
+        self.assertTrue(content.endswith("COMMIT\n"), content)
+        self.assertFalse("not pristine" in content, content)
+        st = os.stat(f)
+        self.assertEqual(st.st_ino, orig_ino)
+        self.assertEqual(st.st_mode & 0o7777, 0o640)
+
+        d = os.path.dirname(f)
+        backups = [
+            fn for fn in os.listdir(d) if fn.startswith(os.path.basename(f) + ".")
+        ]
+        self.assertEqual(len(backups), 1, backups)
+        backup = os.path.join(d, backups[0])
+        with open(backup) as fd:
+            self.assertEqual(fd.read(), "not pristine\n")
+        self.assertEqual(os.stat(backup).st_mode & 0o7777, 0o640)
+
+        leaks = [fn for fn in os.listdir(d) if fn.startswith(".")]
+        self.assertEqual(leaks, [])
+
+    def test_reset_backup_failure(self):
+        """Test reset() - a failed backup aborts with the live files intact"""
+        f = self.backend.files["rules"]
+        with open(f, "w") as fd:
+            fd.write("pre-reset content\n")
+
+        with unittest.mock.patch("os.link", side_effect=OSError(errno.EPERM, "no")):
+            self.assertRaises(OSError, self.backend.reset)
+        with open(f) as fd:
+            self.assertEqual(fd.read(), "pre-reset content\n")
 
     def test_reset_stat_failure(self):
         """Test reset() - unstat-able copied file warns and continues"""

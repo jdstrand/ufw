@@ -17,6 +17,7 @@
 #    along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #
 
+import errno
 import os
 import re
 import shutil
@@ -24,6 +25,7 @@ import stat
 import sys
 import time
 import gettext
+from tempfile import mkstemp
 from typing import Optional, List, Any, Set
 
 from ufw.common import UFWError, UFWRule
@@ -1652,22 +1654,42 @@ class UFWBackendIptables(ufw.backend.UFWBackend):
                 err_msg = tr("'%s' already exists. Aborting") % (fn)
                 raise UFWError(err_msg)
 
-        # Move the old to the new
+        # Back up via hard links (not renames) so the live paths stay in
+        # place until the pristine copies are renamed over them below: a
+        # crash between the two loops cannot leave a rules file missing.
+        # Copies do the same for files that cannot be hard linked.
         for i in allfiles:
             fn = "%s.%s" % (i, ext)
             res += tr("Backing up '%(old)s' to '%(new)s'\n") % (
                 {"old": os.path.basename(i), "new": fn}
             )
-            os.rename(i, fn)
+            try:
+                os.link(i, fn)
+            except OSError as e:
+                if e.errno != errno.EXDEV:
+                    raise
+                # a mount point (eg, a bind-mounted file) cannot be hard
+                # linked from outside its mount
+                ufw.util.copy_backup(i, fn)
 
-        # Copy files into place
+        # Copy files into place via stage + fsync + rename, so an
+        # interrupted reset cannot leave a truncated rules file
         for i in allfiles:
             old = "%s.%s" % (i, ext)
-            shutil.copy(
-                os.path.join(share_dir, "iptables", os.path.basename(i)),
-                os.path.dirname(i),
+            src = os.path.join(share_dir, "iptables", os.path.basename(i))
+            (tmp, tmpname) = mkstemp(
+                prefix=".%s." % (os.path.basename(i)),
+                dir=os.path.dirname(i),
             )
-            shutil.copymode(old, i)
+            try:
+                with open(src) as origfd:
+                    ufw.util.write_to_file(tmp, origfd.read())
+                shutil.copymode(old, tmpname)
+            except Exception:
+                os.close(tmp)
+                os.unlink(tmpname)
+                raise
+            ufw.util.fsync_rename(tmp, tmpname, i)
 
             try:
                 statinfo = os.stat(i)

@@ -302,6 +302,18 @@ def _copy_in_place(src: str, dst: str) -> None:
         os.fsync(outf.fileno())
 
 
+def copy_backup(src: str, dst: str) -> None:
+    """Copy src to the new file dst, with src's mode and timestamps. For
+    backups that cannot be hard links. dst is created exclusively and
+    private, so it is never more accessible than src."""
+    fd = os.open(dst, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "wb") as outf, open(src, "rb") as inf:
+        shutil.copyfileobj(inf, outf)
+        outf.flush()
+        os.fsync(outf.fileno())
+    shutil.copystat(src, dst)
+
+
 def fsync_rename(tmp: int, tmpname: str, dst: str, in_place: bool = False) -> None:
     """fsync the tempfile and rename it over dst. The caller has written the
     content and set the metadata; the tempfile must be in dst's directory
