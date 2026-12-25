@@ -49,6 +49,23 @@ ufw (0.36.3) UNRELEASED; urgency=medium
     (tests/e2e), 'enable' vs 'ufw-init start' and a reload at every
     loglevel, a reload with logged, application and interface rules,
     'app update', the 'show' reports and tests/check-requirements
+  * fix rules-file corruption when concurrent or interrupted processes
+    drive ufw, e.g. fail2ban adding/removing rules (LP: #2126805):
+    - src/util.py: update rules and configuration files atomically
+      (stage in the target directory, fsync, rename; symlinks are
+      followed, mtime is refreshed), so a crash or SIGKILL mid-update
+      cannot leave an empty or truncated file. This affects rewrites
+      of user[6].rules, after[6].rules, ufw.conf and /etc/default/ufw
+      since the inode is replaced, which breaks hard links
+    - src/util.py: rewrite the file in place like before, with a
+      warning since it isn't atomic, when it cannot be replaced: the
+      file is a mount point (eg, a single file bind mounted into a
+      container) or its directory cannot take the staging file (eg, it
+      is read-only)
+    - src/util.py, src/backend.py, src/backend_iptables.py: discard the
+      staging tempfile when an update fails partway
+    - tests/e2e/test_concurrency.py: regression tests (torn reads during
+      churn, SIGKILL mid-update)
 
  -- Jamie Strandboge <jdstrand@ubuntu.com>  Thu, 02 Jul 2026 11:39:00 -0500
 

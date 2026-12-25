@@ -241,16 +241,45 @@ def open_file_read(fn: str) -> IO[Any]:
 
 
 def open_files(fn: str) -> Dict[str, Any]:
-    """Opens the specified file read-only and a tempfile read-write."""
+    """Opens the specified file read-only and a tempfile read-write. The
+    tempfile is created next to the original (not in TMPDIR) so that
+    close_files() can atomically rename it over the original. Symlinks are
+    resolved first so the rename updates the link's target, not the link.
+
+    When the original's directory cannot take the tempfile (eg, a read-only
+    directory holding a writable, bind-mounted file), the tempfile is created
+    in TMPDIR instead and close_files() rewrites the original in place."""
+    fn = os.path.realpath(fn)
     orig = open_file_read(fn)
 
+    in_place = False
     try:
-        (tmp, tmpname) = mkstemp()
-    except Exception:  # pragma: no cover
+        try:
+            (tmp, tmpname) = mkstemp(
+                prefix=".%s." % (os.path.basename(fn)),
+                dir=os.path.dirname(fn),
+            )
+        except OSError as e:
+            # the callers' writability prechecks test the file, but staging
+            # the replacement needs the directory
+            if e.errno not in (errno.EACCES, errno.EPERM, errno.EROFS):
+                raise
+            (tmp, tmpname) = mkstemp()
+            in_place = True
+    except OSError:
         orig.close()
-        raise
+        from ufw.common import UFWError
 
-    return {"orig": orig, "origname": fn, "tmp": tmp, "tmpname": tmpname}
+        err_msg = tr("Couldn't create temporary file to update '%s'") % (fn)
+        raise UFWError(err_msg)
+
+    return {
+        "orig": orig,
+        "origname": fn,
+        "tmp": tmp,
+        "tmpname": tmpname,
+        "in_place": in_place,
+    }
 
 
 def write_to_file(fd: int, out: str) -> None:
@@ -272,18 +301,110 @@ def write_to_file(fd: int, out: str) -> None:
         raise OSError(errno.EIO, "Could not write to file descriptor")
 
 
+def _copy_in_place(src: str, dst: str) -> None:
+    """Replace dst's content with src's, keeping dst's inode, and fsync it.
+    This is not atomic: an interruption leaves dst as a prefix of the new
+    content (it is truncated first, never a mix of old and new)."""
+    with open(src, "rb") as inf, open(dst, "wb") as outf:
+        shutil.copyfileobj(inf, outf)
+        outf.flush()
+        os.fsync(outf.fileno())
+
+
+def fsync_rename(tmp: int, tmpname: str, dst: str, in_place: bool = False) -> None:
+    """fsync the tempfile and rename it over dst. The caller has written the
+    content and set the metadata; the tempfile must be in dst's directory
+    and the fd is consumed. On failure the tempfile is removed and dst is
+    left untouched.
+
+    The exception is a dst that is a mount point (eg, a single file bind
+    mounted into a container): rename(2) fails with EBUSY since the inode
+    cannot be replaced, so dst is rewritten in place instead, with a
+    warning. That update is not atomic, so on failure dst may be left
+    truncated. With in_place=True the caller has determined that itself:
+    the rename is not attempted and the tempfile may be anywhere."""
+    try:
+        try:
+            os.fsync(tmp)
+        finally:
+            os.close(tmp)
+        if not in_place:
+            try:
+                os.rename(tmpname, dst)
+            except OSError as e:
+                if e.errno != errno.EBUSY:
+                    raise
+                warn(
+                    tr("'%s' is a mount point: updating in place (not atomic)") % (dst)
+                )
+                in_place = True
+        if in_place:
+            _copy_in_place(tmpname, dst)
+    except Exception:
+        os.unlink(tmpname)
+        raise
+
+    if in_place:
+        # dst kept its inode and directory entry: nothing to make durable
+        os.unlink(tmpname)
+        return
+
+    # Make the rename itself durable across a power loss. Best effort: the
+    # replacement succeeded above, so an unopenable/unsyncable directory must
+    # not fail it now.
+    try:
+        dirfd = os.open(os.path.dirname(os.path.abspath(dst)), os.O_RDONLY)
+        try:
+            os.fsync(dirfd)
+        finally:
+            os.close(dirfd)
+    except OSError:
+        pass
+
+
 def close_files(fns: Dict[str, Any], update: bool = True) -> None:
-    """Closes the specified files (as returned by open_files), and update
-    original file with the temporary file.
+    """Closes the specified files (as returned by open_files) and, when
+    updating, atomically replaces the original with the temporary file
+    (fsync + rename), so readers and crashes only ever see a complete old
+    or complete new file. The original's inode is replaced, so a hard link
+    to it keeps the old content.
+
+    When open_files() could not stage the tempfile next to the original,
+    the original is instead rewritten in place, with a warning: that update
+    is not atomic, and the original keeps its inode and metadata.
     """
     fns["orig"].close()
-    os.close(fns["tmp"])
 
-    if update:
+    if not update:
+        os.close(fns["tmp"])
+        os.unlink(fns["tmpname"])
+        return
+
+    if fns.get("in_place", False):
+        warn(
+            tr("'%(dir)s' is not writable: updating '%(name)s' in place (not atomic)")
+            % ({"dir": os.path.dirname(fns["origname"]), "name": fns["origname"]})
+        )
+        fsync_rename(fns["tmp"], fns["tmpname"], fns["origname"], True)
+        return
+
+    try:
+        # mkstemp() created the tempfile with our euid/egid, so ownership
+        # only needs adjusting when replacing a file owned by someone else.
+        # Ownership first: chown(2) clears setuid/setgid, and copystat
+        # (mode and, best effort, xattrs -- never ownership) must win
+        st = os.stat(fns["origname"])
+        if (st.st_uid, st.st_gid) != (os.geteuid(), os.getegid()):
+            os.fchown(fns["tmp"], st.st_uid, st.st_gid)
         shutil.copystat(fns["origname"], fns["tmpname"])
-        shutil.copy(fns["tmpname"], fns["origname"])
+        # the content is new, so undo copystat's mtime carry-over
+        os.utime(fns["tmpname"])
+    except Exception:
+        os.close(fns["tmp"])
+        os.unlink(fns["tmpname"])
+        raise
 
-    os.unlink(fns["tmpname"])
+    fsync_rename(fns["tmp"], fns["tmpname"], fns["origname"])
 
 
 def cmd(command: List[str]) -> List[Union[int, str]]:
