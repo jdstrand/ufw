@@ -70,6 +70,9 @@ ufw (0.36.3) UNRELEASED; urgency=medium
       insert/delete, from the running firewall. Check for root before
       locking and error out when the lock cannot be created
     - src/util.py: close the lockfile when taking the lock fails
+    - src/backend_iptables.py: warn when a rules file looks truncated
+      (missing COMMIT line) and refuse to rewrite it, since that would
+      permanently discard the rules lost by the truncation
     - tests/e2e/test_concurrency.py: regression tests (torn reads during
       churn, SIGKILL mid-update, concurrent writers)
 
