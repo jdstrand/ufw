@@ -49,8 +49,14 @@ ufw (0.36.3) UNRELEASED; urgency=medium
       is read-only)
     - src/util.py, src/backend.py, src/backend_iptables.py: discard the
       staging tempfile when an update fails partway
+    - src/main.py: take the lock before reading state so a rule change
+      cannot rewrite the rules files from a stale snapshot, silently
+      dropping another process's rules from disk and, via the reload on
+      insert/delete, from the running firewall. Check for root before
+      locking and error out when the lock cannot be created
+    - src/util.py: close the lockfile when taking the lock fails
     - tests/e2e/test_concurrency.py: regression tests (torn reads during
-      churn, SIGKILL mid-update)
+      churn, SIGKILL mid-update, concurrent writers)
 
  -- Jamie Strandboge <jdstrand@ubuntu.com>  Thu, 02 Jul 2026 11:39:00 -0500
 
