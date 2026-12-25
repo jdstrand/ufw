@@ -941,6 +941,26 @@ class UtilTestCase(unittest.TestCase):
         with open(tmp) as f:
             self.assertEqual(f.read(), "")
 
+    def test_copy_backup(self):
+        """Test copy_backup() - private, exclusive copy with the mode kept"""
+        self.tmpdir = tempfile.mkdtemp()
+        src = os.path.join(self.tmpdir, "user.rules")
+        dst = src + ".20260706_120000"
+        with open(src, "w") as f:
+            f.write("content\nCOMMIT\n")
+        os.chmod(src, 0o640)
+
+        ufw.util.copy_backup(src, dst)
+        with open(dst) as f:
+            self.assertEqual(f.read(), "content\nCOMMIT\n")
+        self.assertEqual(os.stat(dst).st_mode & 0o7777, 0o640)
+        self.assertNotEqual(os.stat(dst).st_ino, os.stat(src).st_ino)
+
+        # an existing destination is never overwritten
+        tests.unit.support.check_for_exception(
+            self, OSError, ufw.util.copy_backup, src, dst
+        )
+
     @contextlib.contextmanager
     def _file_in_unwritable_dir(self):
         """Yield a writable file whose directory cannot take a staging file

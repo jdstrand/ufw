@@ -164,6 +164,24 @@ class BindMountE2E(MountE2ETestCase):
         self.assertIn('DEFAULT_INPUT_POLICY="REJECT"\n', self.read(defaults))
         self.assertEqual(self._staging_leftovers(), [])
 
+    def test_reset_with_bind_mounted_rules_file(self):
+        """reset backs up and reinstalls a bind-mounted user.rules."""
+        backing = self._bind(self.user_rules)
+        ino = os.stat(self.user_rules).st_ino
+        self.assert_ok("allow", "8080/tcp")
+
+        out = self.assert_ok("--force", "reset")
+        self.assertIn(self._in_place_warning(self.user_rules), out)
+        content = self.read(backing)
+        self.assertNotIn("--dport 8080", content)
+        self.assertTrue(content.endswith("COMMIT\n"), content)
+        self.assertEqual(os.stat(self.user_rules).st_ino, ino)
+
+        backups = glob.glob(self.user_rules + ".2*")
+        self.assertEqual(len(backups), 1, backups)
+        self.assertIn("--dport 8080", self.read(backups[0]))
+        self.assertEqual(self._staging_leftovers(), [])
+
 
 class StagingDirE2E(MountE2ETestCase):
     """The config directory cannot take the staging file."""
@@ -242,6 +260,19 @@ class StagingDirE2E(MountE2ETestCase):
         self.assertIn("is not writable", out)
         self.assertNotIn("Traceback", out)
         self.assertEqual(self.read(self.user_rules), before)
+
+    def test_reset_with_read_only_directory_leaves_rules_intact(self):
+        """reset cannot write its backups to a read-only directory: it must
+        fail without touching the live rules."""
+        self._make_read_only(self.confdir)
+        backing = self._bind(self.user_rules)
+        self.assert_ok("allow", "8080/tcp")
+        before = self.read(backing)
+
+        r = self.ufw("--force", "reset")
+        self.assertNotEqual(r.rc, 0, r.out)
+        self.assertEqual(self.read(backing), before)
+        self.assertIn("--dport 8080", before)
 
 
 def test_main():
