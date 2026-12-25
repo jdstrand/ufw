@@ -1059,6 +1059,27 @@ class UtilTestCase(unittest.TestCase):
             self.assertEqual(fake_mkstemp.call_count, 2)
             self.assertEqual(fake_mkstemp.call_args_list[1], unittest.mock.call())
 
+    def test_create_lock_lockf_failure_closes_file(self):
+        """Test create_lock() - a failed lockf doesn't leak the lockfile"""
+        self.tmpdir = tempfile.mkdtemp()
+        lockfile = os.path.join(self.tmpdir, "ufw.lock")
+
+        opened = []
+        real_open = open
+
+        def spy(*args, **kwargs):
+            f = real_open(*args, **kwargs)
+            opened.append(f)
+            return f
+
+        with unittest.mock.patch("builtins.open", side_effect=spy):
+            with unittest.mock.patch("fcntl.lockf", side_effect=OSError("boom")):
+                tests.unit.support.check_for_exception(
+                    self, OSError, ufw.util.create_lock, lockfile, False
+                )
+        self.assertEqual(len(opened), 1)
+        self.assertTrue(opened[0].closed)
+
     def test_cmd(self):
         """Test cmd()"""
         (rc, report) = ufw.util.cmd(["ls", "/"])

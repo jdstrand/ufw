@@ -114,16 +114,6 @@ def main_ufw(argv=None):
         msg("Copyright 2008-2023 Canonical Ltd.")
         sys.exit(0)
 
-    ui = None
-    try:
-        ui = ufw.frontend.UFWFrontend(pr.dryrun, rootdir=rootdir, datadir=datadir)
-    except UFWError as e:
-        error(e.value)
-    except Exception:
-        raise
-
-    assert ui is not None
-
     if datadir is None:
         lockfile = "/run/ufw.lock"
         if os.getuid() != 0 or "TESTSTATE" in os.environ:
@@ -131,9 +121,27 @@ def main_ufw(argv=None):
     else:
         lockfile = os.path.join(_findpath(ufw.common.state_dir, datadir), "ufw.lock")
 
-    lock = create_lock(lockfile=lockfile, dryrun=pr.dryrun)
+    # Changing the firewall needs root and so does taking the lock. Check
+    # here, before the lock, so a non-root user gets this error and not a
+    # lockfile permission error (the backend has the full set of checks).
+    if ufw.common.do_checks and os.getuid() != 0:
+        error(tr("You need to be root to run this script"))
+
+    # Take the lock before constructing the frontend: it reads the rules and
+    # config files, and acting on -- worse, rewriting from -- a snapshot
+    # taken during another process's update discards that process's changes
+    # (LP: #2126805). Never run unlocked: that would silently reintroduce
+    # the race.
+    lock = None
+    try:
+        lock = create_lock(lockfile=lockfile, dryrun=pr.dryrun)
+    except OSError:
+        error(tr("Couldn't create lock '%s'") % (lockfile))
+
     res = ""
     try:
+        ui = ufw.frontend.UFWFrontend(pr.dryrun, rootdir=rootdir, datadir=datadir)
+
         if app_action and "type" in pr.data and pr.data["type"] == "app":
             res = ui.do_application_action(pr.action, pr.data["name"])
         else:

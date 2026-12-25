@@ -15,9 +15,11 @@
 # along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #
 # Concurrency and crash safety of the rules-file update, driving ufw the way
-# fail2ban does (sequential insert/delete churn, SIGKILL mid-run):
+# fail2ban does (sequential insert/delete churn, concurrent invocations,
+# SIGKILL mid-run):
 #  - a concurrent reader never observes a torn (empty/partial) rules file
 #  - SIGKILL at any point leaves a complete old or complete new file
+#  - concurrent writers lose no rules, on disk or in the kernel
 
 import subprocess
 import sys
@@ -151,6 +153,54 @@ class ConcurrencyE2E(E2ETestCase):
         out = self.assert_ok("status")
         self.assertNotIn("looks truncated", out)
         self.assert_ok("allow", "443")
+
+    def test_concurrent_writers_do_not_lose_rules(self):
+        """Concurrent inserts (two fail2ban jails, or fail2ban plus an
+        admin) must all survive, on disk and in the kernel."""
+        self.assert_ok("--force", "enable")
+        # 'insert 1' needs an existing rule to insert above
+        self.assert_ok("allow", "80", "comment", "nginx")
+
+        procs = []
+        ips = []
+        for base in ("10.70.7", "10.80.7"):
+            for i in range(1, 6):
+                ip = "%s.%d" % (base, i)
+                ips.append(ip)
+                procs.append(
+                    (
+                        ip,
+                        self._spawn_ufw(
+                            "insert",
+                            "1",
+                            "reject",
+                            "from",
+                            ip,
+                            "to",
+                            "any",
+                            "comment",
+                            F2B_COMMENT,
+                        ),
+                    )
+                )
+
+        for ip, p in procs:
+            out, _ = p.communicate()
+            self.assertEqual(
+                p.returncode,
+                0,
+                "insert of %s failed (rc=%d):\n%s" % (ip, p.returncode, out),
+            )
+
+        # every rule an insert reported success for is in the file ...
+        content = self.read(self.user_rules)
+        missing = [ip for ip in ips if " %s " % ip not in content]
+        self.assertEqual(missing, [], "rules lost from user.rules: %s" % missing)
+
+        # ... and in the real kernel
+        applied = self.raw_iptables("-S", "ufw-user-input").out
+        missing = [ip for ip in ips if "%s/32" % ip not in applied]
+        self.assertEqual(missing, [], "rules lost from iptables: %s" % missing)
 
 
 def test_main():
