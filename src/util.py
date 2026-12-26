@@ -298,11 +298,22 @@ def cmd_pipe(command1: List[str], command2: List[str]) -> List[Union[int, str]]:
     """Try to pipe command1 into command2."""
     try:
         sp1 = subprocess.Popen(command1, stdout=subprocess.PIPE)
-        sp2 = subprocess.Popen(command2, stdin=sp1.stdout)
     except OSError as ex:
         return [127, str(ex)]
 
-    out = sp2.communicate()[0]
+    try:
+        sp2 = subprocess.Popen(command2, stdin=sp1.stdout)
+        out = sp2.communicate()[0]
+    except OSError as ex:
+        return [127, str(ex)]
+    finally:
+        # command2 has its own copy of the pipe. Close ours, so that command1
+        # sees command2 exit, and then reap command1. Without this each call
+        # leaked a file descriptor and a zombie until garbage collection.
+        if sp1.stdout is not None:
+            sp1.stdout.close()
+        sp1.wait()
+
     return [sp2.returncode, str(out)]
 
 
