@@ -18,11 +18,13 @@
 
 import os
 import re
+import tempfile
 import unittest
 import unittest.mock
 
 import tests.functional.support
 from tests.functional.support import FunctionalTestCase
+import ufw.common
 
 
 class BugsTests(FunctionalTestCase):
@@ -185,8 +187,40 @@ class BugsTests(FunctionalTestCase):
         self.set_default("IPV6", "no")
 
 
+class DestructiveBugsTests(FunctionalTestCase):
+    """tests/destructive/bugs moved the real iptables away, so it only ran by
+    hand in a virtual machine. Here ufw is pointed at a directory without it."""
+
+    class_name = None
+
+    def setUp(self):
+        super().setUp()
+        self.tmpdir = tempfile.mkdtemp(prefix="ufw-test-bugs-")
+
+    def tearDown(self):
+        tests.functional.support.recursive_rm(self.tmpdir)
+        super().tearDown()
+
+    def test_missing_iptables(self):
+        # LP: #262451 (part 2): a clean error and not a traceback
+        with unittest.mock.patch.object(ufw.common, "iptables_dir", self.tmpdir):
+            for args in (["status"], ["enable"], ["allow", "22"]):
+                r = self.ufw(*args)
+                self.assertEqual(1, r.rc, r.out)
+                self.assertEqual(
+                    "WARN: Checks disabled\n"
+                    "ERROR: Couldn't determine iptables version\n",
+                    r.out,
+                )
+        self.assertEqual(0, self.tuple_count(self.user_rules))
+
+        # and it works again when iptables is back
+        self.assert_ok("allow", "22")
+        self.assertEqual(1, self.tuple_count(self.user_rules))
+
+
 def test_main():
-    tests.functional.support.run_unittest(BugsTests)
+    tests.functional.support.run_unittest(BugsTests, DestructiveBugsTests)
 
 
 if __name__ == "__main__":
