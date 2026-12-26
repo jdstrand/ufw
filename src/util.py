@@ -868,8 +868,7 @@ def get_ip_from_if(ifname: str, v6: bool = False) -> str:
     """Get IP address for interface"""
     addr = ""
 
-    # we may not have an IPv6 address, so no coverage
-    if v6:  # pragma: no cover
+    if v6:
         proc = '/proc/net/if_inet6'  # fmt: skip
         if not os.path.exists(proc):
             raise OSError(errno.ENOENT, "'%s' does not exist" % proc)
@@ -887,15 +886,15 @@ def get_ip_from_if(ifname: str, v6: bool = False) -> str:
         if addr == "":
             raise IOError(errno.ENODEV, "No such device")
     else:
-        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        try:
-            addr = socket.inet_ntoa(
-                fcntl.ioctl(
-                    s.fileno(), 0x8915, struct.pack("256s", ifname[:15].encode())
-                )[20:24]
-            )
-        except Exception:
-            raise IOError(errno.ENODEV, "No such device")
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            try:
+                addr = socket.inet_ntoa(
+                    fcntl.ioctl(
+                        s.fileno(), 0x8915, struct.pack("256s", ifname[:15].encode())
+                    )[20:24]
+                )
+            except Exception:
+                raise IOError(errno.ENODEV, "No such device")
 
     return normalize_address(addr, v6)[0]
 
@@ -910,12 +909,11 @@ def get_if_from_ip(addr: str) -> str:
     elif not valid_address4(addr):
         raise IOError(errno.ENODEV, "No such device")
 
-    if not os.path.exists(proc):  # pragma: no cover
+    if not os.path.exists(proc):
         raise OSError(errno.ENOENT, "'%s' does not exist" % proc)
 
     matched = ""
-    # we may not have an IPv6 address, so no coverage
-    if v6:  # pragma: no cover
+    if v6:
         with open(proc) as fh:
             proc_lines = fh.readlines()
         for line in proc_lines:
@@ -941,7 +939,7 @@ def get_if_from_ip(addr: str) -> str:
             # this can fail for certain devices, so just skip them
             try:
                 ip = get_ip_from_if(ifname, False)
-            except IOError:  # pragma: no cover
+            except IOError:
                 continue
 
             if ip == addr:

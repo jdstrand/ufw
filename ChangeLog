@@ -26,6 +26,7 @@ ufw (0.36.3) UNRELEASED; urgency=medium
     - cmd_pipe(): close our end of the pipe and wait for the first
       command. Each call left a file descriptor and a zombie behind until
       garbage collection
+    - get_ip_from_if(): close the socket used for the address lookup
 
  -- Jamie Strandboge <jdstrand@ubuntu.com>  Thu, 02 Jul 2026 11:39:00 -0500
 
