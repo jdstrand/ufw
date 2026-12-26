@@ -22,6 +22,12 @@ ufw (0.36.3) UNRELEASED; urgency=medium
   * src/backend_iptables.py: error out instead of silently reporting
     success when the rules file cannot be written or the running firewall
     cannot be updated
+  * src/backend_iptables.py: reload the firewall when adding a 'limit'
+    rule to a running firewall whose limit chains are empty. The first
+    IPv6 'limit' rule after 'ufw enable' with the user6.rules that we ship
+    blocked what it matched until the firewall was next reloaded. For
+    callers of set_rule() that skip the reload (ufw itself does not): the
+    rule is left for the reload and '(v6)' is reported once for a delete
   * src/util.py:
     - cmd_pipe(): close our end of the pipe and wait for the first
       command. Each call left a file descriptor and a zombie behind until

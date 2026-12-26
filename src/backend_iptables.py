@@ -610,6 +610,22 @@ class UFWBackendIptables(ufw.backend.UFWBackend):
 
         return False
 
+    def _limit_chains_loaded(self, v6: bool) -> bool:
+        """Check if the limit chains of the running firewall have their rules"""
+        prefix = "ufw"
+        exe = self.iptables
+        if v6:
+            prefix = "ufw6"
+            exe = self.ip6tables
+
+        for chain, target in [("limit", "REJECT"), ("limit-accept", "ACCEPT")]:
+            (rc, out) = cmd([exe, "-S", prefix + "-user-" + chain])
+            if rc != 0 or " -j " + target not in str(out):
+                debug("_limit_chains_loaded: no %s in %s" % (target, chain))
+                return False
+
+        return True
+
     def _reload_user_rules(self) -> None:
         """Reload firewall rules file"""
         err_msg = tr("problem running")
@@ -1259,6 +1275,21 @@ class UFWBackendIptables(ufw.backend.UFWBackend):
             elif not found and not modified and not rule.remove:
                 flag = "-A"
                 rstr = tr("Rule added")
+                if rule.v6:
+                    rstr += " (v6)"
+                if rule.action == "limit" and not self._limit_chains_loaded(rule.v6):
+                    # A limit rule jumps to the limit chains. ufw-init creates
+                    # them empty and their rules come from the rules file. A
+                    # firewall that was loaded from a rules file without them
+                    # (eg, the user6.rules that ufw ships) would send what
+                    # the rule matches to an empty chain, and so on to the
+                    # default policy. The rules file now has them, so load it
+                    # instead of appending the rule.
+                    flag = ""
+                    if allow_reload:
+                        self._reload_user_rules()
+                    else:
+                        rstr += tr(" (skipped reloading firewall)")
 
             if flag != "":
                 exe = self.iptables
@@ -1266,7 +1297,6 @@ class UFWBackendIptables(ufw.backend.UFWBackend):
                 if rule.v6:
                     exe = self.ip6tables
                     chain_prefix = "ufw6"
-                    rstr += " (v6)"
                 chain_suffix = "input"
                 if rule.forward:
                     chain_suffix = "forward"
