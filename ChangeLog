@@ -22,6 +22,10 @@ ufw (0.36.3) UNRELEASED; urgency=medium
   * src/backend_iptables.py: error out instead of silently reporting
     success when the rules file cannot be written or the running firewall
     cannot be updated
+  * src/util.py:
+    - cmd_pipe(): close our end of the pipe and wait for the first
+      command. Each call left a file descriptor and a zombie behind until
+      garbage collection
 
  -- Jamie Strandboge <jdstrand@ubuntu.com>  Thu, 02 Jul 2026 11:39:00 -0500
 

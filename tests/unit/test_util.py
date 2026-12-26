@@ -717,6 +717,30 @@ class UtilTestCase(unittest.TestCase):
         self.assertEqual(rc, 0, "Unexpected return code: %d" % rc)
         (rc, _) = ufw.util.cmd_pipe(["./nonexistent-command"], ["grep", "-q", "etc"])
         self.assertEqual(rc, 127, "Unexpected return code: %d" % rc)
+        (rc, _) = ufw.util.cmd_pipe(["ls", "/"], ["./nonexistent-command"])
+        self.assertEqual(rc, 127, "Unexpected return code: %d" % rc)
+
+    def test_cmd_pipe_does_not_leak(self):
+        """Test cmd_pipe() closes its pipe and reaps the first command"""
+        import gc
+        import warnings
+
+        # Python reports an unclosed pipe and a child that was not waited for
+        # with a ResourceWarning when it frees them. In the second case
+        # command2 exits without reading, so command1 must be told to stop.
+        # Free what earlier tests left behind first, so that it isn't
+        # reported here.
+        gc.collect()
+        for command1, command2 in (
+            (["ls", "/"], ["grep", "-q", "etc"]),
+            (["cat", "/dev/zero"], ["true"]),
+            (["ls", "/"], ["./nonexistent-command"]),
+        ):
+            with warnings.catch_warnings(record=True) as caught:
+                warnings.simplefilter("always")
+                ufw.util.cmd_pipe(command1, command2)
+                gc.collect()
+            self.assertEqual([], [str(w.message) for w in caught])
 
     def test_error(self):
         """Test error()"""
