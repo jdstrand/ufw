@@ -70,6 +70,34 @@ class InitEquivalenceE2E(E2ETestCase):
             ip6t_disable, ip6t_stop, "v6: 'ufw disable' and 'ufw-init stop' differ"
         )
 
+    def test_enable_equals_init_start_every_loglevel(self):
+        """LP: #459925 (root/bugs): the logging rules differ with the loglevel
+        and `ufw enable` adds them itself, so the two paths must agree at
+        every level, with and without IPv6."""
+        self.assert_ok("allow", "23/tcp")
+        for ipv6 in ("yes", "no"):
+            self.set_default("IPV6", ipv6)
+            for level in ("off", "low", "medium", "high", "full"):
+                where = "loglevel %s, IPV6=%s" % (level, ipv6)
+                self.assert_ok("disable")
+                self.assert_ok("logging", level)
+                self.assert_ok("--force", "enable")
+                ipt_enable = self.iptables_rules()
+                ip6t_enable = self.iptables_rules(v6=True)
+
+                self.assert_init_ok("stop")
+                self.assert_init_ok("start")
+                self.assertEqual(
+                    ipt_enable,
+                    self.iptables_rules(),
+                    "v4: 'ufw enable' and 'ufw-init start' differ (%s)" % where,
+                )
+                self.assertEqual(
+                    ip6t_enable,
+                    self.iptables_rules(v6=True),
+                    "v6: 'ufw enable' and 'ufw-init start' differ (%s)" % where,
+                )
+
 
 @flushes_whole_firewall("ufw-init flush-all in the churn loop flushes everything")
 class InitChurnE2E(E2ETestCase):

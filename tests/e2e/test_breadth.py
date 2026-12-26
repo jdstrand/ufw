@@ -22,6 +22,8 @@
 # tests/root/live_apps, and tests/root/valid6. Also covers the iptables-querying
 # `show` reports (raw, builtins) that the functest cannot (no live backend).
 
+import os
+
 import tests.functional.support
 from tests.functional.support import E2ETestCase
 
@@ -64,6 +66,24 @@ class BreadthE2E(E2ETestCase):
         self.assertIn("445", inp, "Samba ports not in ufw-user-input:\n%s" % inp)
         self.assertIn("80", inp)
 
+    def test_app_update_applies(self):
+        # root/live_apps: 'app update' on a running firewall gives the rules
+        # of the application the new ports of its profile.
+        self.assert_ok("allow", "Apache")
+        self.assertIn("--dport 80 ", self.raw_iptables("-S", "ufw-user-input").out)
+
+        path = os.path.join(self.appsd, "apache")
+        with open(path) as f:
+            profile = f.read()
+        with open(path, "w") as f:
+            f.write(profile.replace("ports=80/tcp", "ports=8888/tcp"))
+        self.assert_ok("app", "update", "Apache")
+
+        for chain, v6 in (("ufw-user-input", False), ("ufw6-user-input", True)):
+            inp = self.raw_iptables("-S", chain, v6=v6).out
+            self.assertIn("--dport 8888 ", inp, "%s not updated:\n%s" % (chain, inp))
+            self.assertNotIn("--dport 80 ", inp)
+
     def test_v6_address_rules_apply(self):
         # v6-address rules go through ip6tables-restore (GoodE2E only mirrors
         # port rules to v6; it never applies a v6 literal address).
@@ -90,6 +110,31 @@ class BreadthE2E(E2ETestCase):
         self.assert_ok("allow", "22/tcp")
         self.assertIn("ufw", self.assert_ok("show", "raw"))
         self.assert_ok("show", "builtins")
+
+    def test_show_chain_reports(self):
+        # root/live ran every 'show' report on a running firewall. Each of
+        # these lists its own ufw chains, for v4 and v6, with their rules.
+        self.assert_ok("allow", "22/tcp")
+        for report, chain in (
+            ("before-rules", "before-input"),
+            ("user-rules", "user-input"),
+            ("after-rules", "after-input"),
+            ("logging-rules", "after-logging-input"),
+        ):
+            out = self.assert_ok("show", report)
+            for prefix in ("ufw", "ufw6"):
+                self.assertIn(
+                    "Chain %s-%s " % (prefix, chain),
+                    out,
+                    "'show %s' does not list %s-%s" % (report, prefix, chain),
+                )
+        self.assertIn("dpt:22", self.assert_ok("show", "user-rules"))
+
+    def test_show_listening(self):
+        # Reads the listening sockets of the real host: what it lists depends
+        # on the host, so only that the report works with rules in place.
+        self.assert_ok("allow", "22/tcp")
+        self.assert_ok("show", "listening")
 
 
 def test_main():

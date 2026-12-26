@@ -27,6 +27,13 @@ ufw (0.36.3) UNRELEASED; urgency=medium
       command. Each call left a file descriptor and a zombie behind until
       garbage collection
     - get_ip_from_if(): close the socket used for the address lookup
+  * tests: cover what only the archived shell tests for root checked: the
+    exact 'ufw status' reports (tests/functional/test_status.py), IPv6
+    rate limiting, interface names ending in '+', the interface lookup of
+    'ufw show listening', a missing iptables and, against a live firewall
+    (tests/e2e), 'enable' vs 'ufw-init start' and a reload at every
+    loglevel, a reload with logged, application and interface rules,
+    'app update', the 'show' reports and tests/check-requirements
 
  -- Jamie Strandboge <jdstrand@ubuntu.com>  Thu, 02 Jul 2026 11:39:00 -0500
 
