@@ -25,7 +25,6 @@
 
 import os
 import shutil
-import unittest
 
 import tests.functional.support
 from tests.functional.support import E2ETestCase
@@ -131,23 +130,37 @@ class LimitIPv6E2E(E2ETestCase):
         self.assertNotIn("recent", inp6)
         self.assertNotIn("LIMIT", self.assert_ok("status"))
 
-    @unittest.expectedFailure
     def test_limit_works_before_reload(self):
-        """KNOWN BUG: the first IPv6 limit rule added to a running firewall
-        does not accept anything until the firewall is reloaded.
+        """The first IPv6 limit rule added to a running firewall works
+        without a reload.
 
         The rule jumps to ufw6-user-limit-accept (and to ufw6-user-limit when
         over the limit). ufw-init creates those chains empty and their ACCEPT
         and REJECT rules only come from the 'RATE LIMITING' part of
         user6.rules, which the user6.rules that ufw ships does not have (the
-        v4 user.rules does). Adding a rule only appends to the running
-        firewall, so the chains stay empty until something reloads it (a
-        delete, an insert, `ufw reload`, a reboot). Remove the decorator when
-        this is fixed."""
-        self.assert_ok("limit", "22/tcp")
+        v4 user.rules does). ufw used to append the rule to the running
+        firewall, where it then sent everything it matched to an empty chain
+        and on to the default policy until something reloaded the firewall
+        (a delete, an insert, `ufw reload`, a reboot)."""
+        # the state the bug needs: a running firewall with empty limit chains
+        self.assertNotIn("-j ACCEPT", self._limit_chains()[1])
+        self.assertIn("Rule added (v6)", self.assert_ok("limit", "22/tcp"))
         limit, limit_accept = self._limit_chains()
         self.assertIn("-j ACCEPT", limit_accept)
         self.assertIn("-j REJECT", limit)
+
+        # with the chains in place, a second rule is just appended. A reload
+        # would give the same rules in the same order, so put a rule of our
+        # own after the first one: an append leaves it where it is and a
+        # reload removes it, since ufw doesn't have it in user6.rules.
+        marker = ("ufw6-user-input", "-p", "udp", "--dport", "9", "-j", "RETURN")
+        self.assertEqual(0, self.raw_iptables("-A", *marker, v6=True).rc)
+        before = self.raw_iptables("-S", "ufw6-user-input", v6=True).out
+        self.assertIn("--dport 9 -j RETURN", before.splitlines()[-1])
+        self.assertIn("Rule added (v6)", self.assert_ok("limit", "23/tcp"))
+        after = self.raw_iptables("-S", "ufw6-user-input", v6=True).out
+        self.assertTrue(after.startswith(before), after)
+        self.assertIn("--dport 23 ", after[len(before) :])
 
 
 def test_main():

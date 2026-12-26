@@ -1535,6 +1535,14 @@ class SetRuleBranchesTestCase(BackendIptablesTestBase):
         res = self.backend.set_rule(r, allow_reload=False)
         self.assertEqual(res, "Rule deleted (skipped reloading firewall)")
 
+        # v6 is reported once
+        self.backend.defaults["ipv6"] = "yes"
+        self.backend.rules6 = [self._rule(["allow", "22"], v6=True)]
+        r = self._rule(["allow", "22"], v6=True)
+        r.remove = True
+        res = self.backend.set_rule(r, allow_reload=False)
+        self.assertEqual(res, "Rule deleted (v6) (skipped reloading firewall)")
+
     def test_set_rule_live_check_failure(self):
         """Test set_rule() - failed chain check raises"""
         self.backend.dryrun = False
@@ -1575,6 +1583,172 @@ class SetRuleBranchesTestCase(BackendIptablesTestBase):
             ):
                 res = self.backend.set_rule(self._rule(["allow", "log", "22"]))
         self.assertEqual(res, "Rule added")
+
+    def _limit_chain_cmd(self, loaded):
+        """Stand-in for cmd(): '-S' on a limit chain lists the rules that a
+        loaded (or an empty) chain has; everything else is the real cmd()."""
+        real_cmd = ufw.util.cmd
+        seen = []
+
+        def fake_cmd(args):
+            seen.append(args)
+            if args[1] != "-S":
+                return real_cmd(args)
+            chain = args[2]
+            out = "-N %s\n" % chain
+            if chain in loaded:
+                target = "ACCEPT" if chain.endswith("-accept") else "REJECT"
+                out += "-A %s -j %s\n" % (chain, target)
+            return (0, out)
+
+        return fake_cmd, seen
+
+    def test__limit_chains_loaded(self):
+        """Test _limit_chains_loaded()"""
+        for v6, prefix in ((False, "ufw"), (True, "ufw6")):
+            limit = prefix + "-user-limit"
+            accept = prefix + "-user-limit-accept"
+            for loaded, expected in (
+                ([limit, accept], True),
+                ([limit], False),
+                ([accept], False),
+                ([], False),
+            ):
+                fake_cmd, seen = self._limit_chain_cmd(loaded)
+                with unittest.mock.patch.object(
+                    ufw.backend_iptables, "cmd", side_effect=fake_cmd
+                ):
+                    self.assertEqual(
+                        expected,
+                        self.backend._limit_chains_loaded(v6),
+                        "v6=%s loaded=%s" % (v6, loaded),
+                    )
+                exe = self.backend.ip6tables if v6 else self.backend.iptables
+                self.assertEqual([exe, "-S", limit], seen[0])
+
+        # the chain is not there at all
+        with unittest.mock.patch.object(
+            ufw.backend_iptables, "cmd", return_value=(1, "")
+        ):
+            self.assertFalse(self.backend._limit_chains_loaded(False))
+
+    def _set_live_limit_rule(self, v6, loaded, allow_reload=True):
+        """Add a limit rule to a running firewall whose limit chains have
+        their rules (or not). Returns the result, the iptables commands and
+        the number of reloads."""
+        self.backend.dryrun = False
+        self.backend.defaults["enabled"] = "yes"
+        self.backend.caps = {"limit": {"4": True, "6": True}}
+        self.backend.rules = []
+        self.backend.rules6 = []
+        if v6:
+            self.backend.defaults["ipv6"] = "yes"
+        r = self._rule(["limit", "22/tcp"], v6=v6)
+
+        prefix = "ufw6" if v6 else "ufw"
+        chains = [prefix + "-user-limit", prefix + "-user-limit-accept"]
+        fake_cmd, seen = self._limit_chain_cmd(chains if loaded else [])
+        with unittest.mock.patch.object(
+            self.backend, "_need_reload", return_value=False
+        ):
+            with unittest.mock.patch.object(
+                ufw.backend_iptables, "cmd", side_effect=fake_cmd
+            ):
+                with unittest.mock.patch.object(
+                    self.backend, "_reload_user_rules"
+                ) as reload:
+                    res = self.backend.set_rule(r, allow_reload=allow_reload)
+        return res, seen, reload.call_count
+
+    def test_set_rule_live_limit(self):
+        """Test set_rule() - a limit rule is appended when the limit chains
+        of the running firewall have their rules"""
+        for v6, expected in ((False, "Rule added"), (True, "Rule added (v6)")):
+            res, seen, reloads = self._set_live_limit_rule(v6, loaded=True)
+            self.assertEqual(expected, res)
+            self.assertEqual(0, reloads)
+            self.assertTrue([x for x in seen if "-A" in x], seen)
+
+    def test_set_rule_live_limit_empty_chains(self):
+        """Test set_rule() - a limit rule reloads the firewall when its limit
+        chains are empty, instead of appending a jump to an empty chain"""
+        for v6, expected in ((False, "Rule added"), (True, "Rule added (v6)")):
+            res, seen, reloads = self._set_live_limit_rule(v6, loaded=False)
+            self.assertEqual(expected, res)
+            self.assertEqual(1, reloads)
+            self.assertEqual([], [x for x in seen if "-A" in x])
+
+        # the caller does the reload itself: as with an insert, the running
+        # firewall is left alone until then
+        for v6, flag in ((False, ""), (True, " (v6)")):
+            res, seen, reloads = self._set_live_limit_rule(
+                v6, loaded=False, allow_reload=False
+            )
+            self.assertEqual("Rule added%s (skipped reloading firewall)" % flag, res)
+            self.assertEqual(0, reloads)
+            self.assertEqual([], [x for x in seen if "-A" in x])
+
+        # and there is nothing to skip when the chains have their rules
+        res, seen, reloads = self._set_live_limit_rule(
+            True, loaded=True, allow_reload=False
+        )
+        self.assertEqual("Rule added (v6)", res)
+        self.assertEqual(0, reloads)
+        self.assertTrue([x for x in seen if "-A" in x], seen)
+
+    def test_set_rule_live_limit_reload_failure(self):
+        """Test set_rule() - a failure to reload the firewall for a limit
+        rule is raised and the rule is not appended"""
+        for v6, name in ((False, "iptables"), (True, "ip6tables")):
+            self.backend.dryrun = False
+            self.backend.defaults["enabled"] = "yes"
+            self.backend.caps = {"limit": {"4": True, "6": True}}
+            self.backend.rules = []
+            self.backend.rules6 = []
+            if v6:
+                self.backend.defaults["ipv6"] = "yes"
+            restore = getattr(self.backend, name + "_restore")
+
+            def fake_cmd_pipe(_cmd1, cmd2):
+                # the restore for this rule's rules file fails
+                return (1 if cmd2[0] == restore else 0, "")
+
+            fake_cmd, seen = self._limit_chain_cmd([])
+            with unittest.mock.patch.object(
+                self.backend, "_need_reload", return_value=False
+            ):
+                with unittest.mock.patch.object(
+                    ufw.backend_iptables, "cmd", side_effect=fake_cmd
+                ):
+                    with unittest.mock.patch.object(
+                        ufw.backend_iptables, "cmd_pipe", side_effect=fake_cmd_pipe
+                    ):
+                        with self.assertRaises(ufw.common.UFWError) as cm:
+                            self.backend.set_rule(
+                                self._rule(["limit", "22/tcp"], v6=v6)
+                            )
+            self.assertEqual("problem running " + name, cm.exception.value)
+            self.assertTrue([x for x in seen if "-S" in x], seen)
+            self.assertEqual([], [x for x in seen if "-A" in x])
+
+    def test_set_rule_live_other_rule_empty_limit_chains(self):
+        """Test set_rule() - only limit rules need the limit chains"""
+        self.backend.dryrun = False
+        self.backend.defaults["enabled"] = "yes"
+        fake_cmd, seen = self._limit_chain_cmd([])
+        with unittest.mock.patch.object(
+            self.backend, "_need_reload", return_value=False
+        ):
+            with unittest.mock.patch.object(
+                ufw.backend_iptables, "cmd", side_effect=fake_cmd
+            ):
+                with unittest.mock.patch.object(
+                    self.backend, "_reload_user_rules"
+                ) as reload:
+                    res = self.backend.set_rule(self._rule(["allow", "22/tcp"]))
+        self.assertEqual("Rule added", res)
+        self.assertEqual(0, reload.call_count)
+        self.assertEqual([], [x for x in seen if "-S" in x])
 
 
 class ResetTestCase(BackendIptablesTestBase):
