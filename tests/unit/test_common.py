@@ -377,6 +377,8 @@ class CommonTestCase(unittest.TestCase):
                 "=foo",
                 "vethQNIAKF@if18",
                 "lo",
+                "lo+",
+                "ppp+",
             ]:
                 r.set_interface(if_type, interface)
                 if if_type == "in":

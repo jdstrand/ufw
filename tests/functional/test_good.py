@@ -534,11 +534,7 @@ class GoodTests(RuleCommands, FunctionalTestCase):
         with mock.patch(
             "ufw.util.get_netstat_output",
             tests.functional.support.reports_netstat_output,
-        ), mock.patch(
-            "ufw.util.get_ip_from_if", tests.functional.support.reports_get_ip_from_if
-        ), mock.patch(
-            "ufw.util.get_if_from_ip", tests.functional.support.reports_get_if_from_ip
-        ):
+        ), tests.functional.support.reports_host():
             # show listening with no rules
             self.assert_ok("show", "listening")
 

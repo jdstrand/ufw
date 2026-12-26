@@ -209,6 +209,39 @@ class LifecycleTests(FunctionalTestCase):
         for sub in ("before-rules", "user-rules", "after-rules", "logging-rules"):
             self.assert_ok("show", sub)
 
+    def test_wildcard_interface(self):
+        """An interface name can end in '+' to match every interface that
+        starts with the name (tests/root/live "Testing interface with '+'").
+        The name has to survive being written to the rules files and read
+        back, which is what a later command (here the delete) does."""
+        self.enable_ipv6()
+        for direction, chain, flag in (("in", "input", "-i"), ("out", "output", "-o")):
+            self.assert_ok("allow", direction, "on", "lo+")
+            for path, prefix, host in (
+                (self.user_rules, "ufw", "0.0.0.0/0"),
+                (self.user6_rules, "ufw6", "::/0"),
+            ):
+                self.assertEqual(
+                    [
+                        "### tuple ### allow any any %s any %s %s_lo+"
+                        % (host, host, direction)
+                    ],
+                    self.tuples(path),
+                )
+                self.assertIn(
+                    "\n-A %s-user-%s %s lo+ -j ACCEPT\n" % (prefix, chain, flag),
+                    self.read(path),
+                )
+
+            # read back as the same rule: adding it again changes nothing
+            out = self.assert_ok("allow", direction, "on", "lo+")
+            self.assertIn("Skipping adding existing rule", out)
+            self.assertEqual(1, self.tuple_count(self.user_rules))
+
+            self.assert_ok("delete", "allow", direction, "on", "lo+")
+            self.assertEqual(0, self.tuple_count(self.user_rules))
+            self.assertEqual(0, self.tuple_count(self.user6_rules))
+
 
 def test_main():
     tests.functional.support.run_unittest(LifecycleTests)

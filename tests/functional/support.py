@@ -24,6 +24,7 @@
 
 from __future__ import print_function
 
+import contextlib
 import difflib
 import errno
 import glob
@@ -31,10 +32,12 @@ import io
 import os
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import traceback
 import unittest
+from unittest import mock
 import warnings
 
 # ufw must be imported from src/ (not the installed copy) so coverage measures
@@ -254,68 +257,41 @@ def reports_netstat_output(v6):
     return _read(os.path.join(DATA_DIR, "netstat.enlp"))
 
 
-def reports_get_ip_from_if(ifname, v6=False):
-    if v6:
-        proc = os.path.join(DATA_DIR, "proc_net_if_inet6")
-        addr = ""
-        with open(proc) as fh:
-            proc_lines = fh.readlines()
-        for line in proc_lines:
-            tmp = line.split()
-            if ifname == tmp[5]:
-                addr = ":".join([tmp[0][i : i + 4] for i in range(0, len(tmp[0]), 4)])
-                if tmp[2].lower() != "80":
-                    addr = "%s/%s" % (addr, int(tmp[2].lower(), 16))
-        if addr == "":
+@contextlib.contextmanager
+def reports_host():
+    """Give ufw.util the interfaces and addresses of a fixture host, for
+    'show listening'.
+
+    Only the places ufw.util reads the host from are replaced: /proc/net/dev
+    and /proc/net/if_inet6 are read from tests/functional/data and the ioctl
+    for the IPv4 address of an interface answers for eth0 and eth1. The code
+    in ufw.util that uses them (get_ip_from_if() and get_if_from_ip()) is the
+    real one, as it was in tests/good/reports."""
+    proc = {
+        "/proc/net/dev": os.path.join(DATA_DIR, "proc_net_dev"),
+        "/proc/net/if_inet6": os.path.join(DATA_DIR, "proc_net_if_inet6"),
+    }
+    addrs = {"eth0": "10.0.2.9", "eth1": "10.0.2.101"}
+    real_exists = os.path.exists
+
+    def fake_open(path, *args, **kwargs):
+        return open(proc.get(path, path), *args, **kwargs)
+
+    def fake_exists(path):
+        return path in proc or real_exists(path)
+
+    def fake_ioctl(_fd, request, arg):
+        # SIOCGIFADDR: the interface name comes first in the buffer and the
+        # address is returned at bytes 20:24
+        ifname = arg.split(b"\0", 1)[0].decode()
+        if request != 0x8915 or ifname not in addrs:
             raise IOError(errno.ENODEV, "No such device")
-    elif ifname == "eth0":
-        addr = "10.0.2.9"
-    elif ifname == "eth1":
-        addr = "10.0.2.101"
-    else:
-        raise IOError
-    return ufw.util.normalize_address(addr, v6)[0]
+        return b"\0" * 20 + socket.inet_aton(addrs[ifname]) + b"\0" * 232
 
-
-def reports_get_if_from_ip(addr):
-    v6 = False
-    proc = os.path.join(DATA_DIR, "proc_net_dev")
-    if ufw.util.valid_address6(addr):
-        v6 = True
-        proc = os.path.join(DATA_DIR, "proc_net_if_inet6")
-    elif not ufw.util.valid_address4(addr):
-        raise IOError(errno.ENODEV, "No such device")
-
-    matched = ""
-    if v6:
-        with open(proc) as fh:
-            proc_lines = fh.readlines()
-        for line in proc_lines:
-            tmp = line.split()
-            ifname = tmp[5].strip()
-            tmp_addr = ":".join([tmp[0][i : i + 4] for i in range(0, len(tmp[0]), 4)])
-            if tmp[2].lower() != "80":
-                tmp_addr = "%s/%s" % (tmp_addr, int(tmp[2].lower(), 16))
-            if addr == tmp_addr or (
-                "/" in tmp_addr and ufw.util.in_network(addr, tmp_addr, True)
-            ):
-                matched = ifname
-                break
-    else:
-        with open(proc) as fh:
-            proc_lines = fh.readlines()
-        for line in proc_lines:
-            if ":" not in line:
-                continue
-            ifname = line.split(":")[0].strip()
-            try:
-                ip = reports_get_ip_from_if(ifname, False)
-            except IOError:
-                continue
-            if ip == addr:
-                matched = ifname
-                break
-    return matched
+    with mock.patch("ufw.util.open", fake_open, create=True), mock.patch(
+        "os.path.exists", fake_exists
+    ), mock.patch("fcntl.ioctl", fake_ioctl):
+        yield
 
 
 def init_gettext():
