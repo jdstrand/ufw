@@ -21,6 +21,7 @@ import tests.unit.support
 import ufw.util
 import ufw.common
 
+import errno
 import os
 import re
 import socket
@@ -1148,21 +1149,91 @@ AAA
                     "Expected port 9996 or 53 in udp6 results",
                 )
 
+    def _fake_ioctl(self, addrs):
+        """An ioctl that answers SIOCGIFADDR like the kernel: the interface
+        name comes first in the buffer and the address is returned at bytes
+        20:24. An interface that is not in addrs has no address."""
+
+        def fake_ioctl(_fd, _request, arg):
+            ifname = arg.split(b"\0", 1)[0].decode()
+            if ifname not in addrs:
+                raise IOError(errno.EADDRNOTAVAIL, "Cannot assign requested address")
+            return b"\0" * 20 + socket.inet_aton(addrs[ifname])
+
+        return fake_ioctl
+
     def test_get_ip_from_if(self):
         """Test get_ip_from_if()"""
+        import gc
         import unittest.mock
+        import warnings
 
-        # mock the SIOCGIFADDR ioctl (the address sits at bytes 20:24) so
-        # the result doesn't depend on the host's interfaces; the str ->
-        # bytes struct.pack() argument conversion still runs for real
-        buf = b"\x00" * 20 + b"\x7f\x00\x00\x01"
-        with unittest.mock.patch("fcntl.ioctl", return_value=buf):
-            ip = ufw.util.get_ip_from_if("lo", False)
+        # mock the SIOCGIFADDR ioctl so the result doesn't depend on the
+        # host's interfaces; the str -> bytes struct.pack() argument
+        # conversion still runs for real. The socket used for the ioctl must
+        # be closed whether the interface has an address or not. Free what
+        # earlier tests left behind first, so that it isn't reported here.
+        gc.collect()
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            with unittest.mock.patch(
+                "fcntl.ioctl", self._fake_ioctl({"lo": "127.0.0.1"})
+            ):
+                ip = ufw.util.get_ip_from_if("lo", False)
+                tests.unit.support.check_for_exception(
+                    self, IOError, ufw.util.get_ip_from_if, "eth0", False
+                )
+            gc.collect()
         self.assertEqual(ip, "127.0.0.1")
+        self.assertEqual([], [str(w.message) for w in caught])
 
         tests.unit.support.check_for_exception(
             self, IOError, ufw.util.get_ip_from_if, "nonexistent", False
         )
+
+        # a socket that can't be created is not a missing device: the error
+        # is passed on as it is
+        with unittest.mock.patch(
+            "socket.socket", side_effect=OSError(errno.EMFILE, "Too many open files")
+        ):
+            with self.assertRaises(OSError) as cm:
+                ufw.util.get_ip_from_if("lo", False)
+        self.assertEqual(cm.exception.errno, errno.EMFILE)
+
+    # lo has one address. eth0 has a link-local address and then a global
+    # one: the last address of an interface is the one that is used.
+    PROC_IF_INET6 = (
+        "00000000000000000000000000000001 01 80 10 80       lo\n"
+        "fe80000000000000505400fffe35925b 02 40 20 80     eth0\n"
+        "20010db8000000000000000000000001 02 40 00 00     eth0\n"
+    )
+
+    def test_get_ip_from_if_v6(self):
+        """Test get_ip_from_if() - IPv6"""
+        import unittest.mock
+
+        # crafted /proc/net/if_inet6, so the result doesn't depend on the
+        # host having IPv6: the address is normalized and has the prefix
+        # length unless it is a host address (/128)
+        with unittest.mock.patch("os.path.exists", return_value=True):
+            for ifname, expected in (("lo", "::1"), ("eth0", "2001:db8::1/64")):
+                m = unittest.mock.mock_open(read_data=self.PROC_IF_INET6)
+                with unittest.mock.patch("builtins.open", m):
+                    self.assertEqual(ufw.util.get_ip_from_if(ifname, True), expected)
+                m.assert_called_once_with("/proc/net/if_inet6")
+
+            # no such interface
+            m = unittest.mock.mock_open(read_data=self.PROC_IF_INET6)
+            with unittest.mock.patch("builtins.open", m):
+                tests.unit.support.check_for_exception(
+                    self, IOError, ufw.util.get_ip_from_if, "eth1", True
+                )
+
+        # no IPv6 on the host
+        with unittest.mock.patch("os.path.exists", return_value=False):
+            tests.unit.support.check_for_exception(
+                self, OSError, ufw.util.get_ip_from_if, "lo", True
+            )
 
     def test_get_if_from_ip(self):
         """Test get_if_from_ip()"""
@@ -1174,41 +1245,46 @@ AAA
         )
 
         # IPv4: crafted /proc/net/dev (headers have no ':' and are skipped)
-        # with the per-interface address lookup pinned
+        # with the address of each interface from a mocked ioctl. eth1 has
+        # no address and is skipped.
         proc_net_dev = (
             "Inter-|   Receive                    |  Transmit\n"
             " face |bytes    packets errs        |bytes    packets errs\n"
             "    lo: 1912 21    0    0    0     0. 1912 21    0    0    0\n"
+            "  eth1:    0  0    0    0    0     0.    0  0    0    0    0\n"
             "  eth0: 4919 41    0    0    0     0. 4919 41    0    0    0\n"
         )
+        fake_ioctl = self._fake_ioctl({"lo": "127.0.0.1", "eth0": "10.0.0.1"})
 
-        def fake_get_ip(ifname, v6):
-            return {"lo": "127.0.0.1", "eth0": "10.0.0.1"}[ifname]
-
-        m = unittest.mock.mock_open(read_data=proc_net_dev)
-        with unittest.mock.patch("builtins.open", m):
-            with unittest.mock.patch.object(
-                ufw.util, "get_ip_from_if", side_effect=fake_get_ip
-            ):
-                self.assertEqual(ufw.util.get_if_from_ip("10.0.0.1"), "eth0")
-
-        m = unittest.mock.mock_open(read_data=proc_net_dev)
-        with unittest.mock.patch("builtins.open", m):
-            with unittest.mock.patch.object(
-                ufw.util, "get_ip_from_if", side_effect=fake_get_ip
-            ):
-                self.assertEqual(ufw.util.get_if_from_ip("127.255.255.255"), "")
-
-        # IPv6: crafted /proc/net/if_inet6 (lo is an exact /128 match, the
-        # eth0 entry matches by its /64 network)
-        proc_if_inet6 = (
-            "00000000000000000000000000000001 01 80 10 80       lo\n"
-            "20010db8000000000000000000000001 03 40 00 00     eth0\n"
-        )
-        m = unittest.mock.mock_open(read_data=proc_if_inet6)
-        with unittest.mock.patch("os.path.exists", return_value=True):
+        for addr, expected in (
+            ("10.0.0.1", "eth0"),
+            ("127.0.0.1", "lo"),
+            ("127.255.255.255", ""),
+        ):
+            m = unittest.mock.mock_open(read_data=proc_net_dev)
             with unittest.mock.patch("builtins.open", m):
-                self.assertEqual(ufw.util.get_if_from_ip("2001:db8::42"), "eth0")
+                with unittest.mock.patch("fcntl.ioctl", fake_ioctl):
+                    self.assertEqual(ufw.util.get_if_from_ip(addr), expected)
+            m.assert_called_once_with("/proc/net/dev")
+
+        # IPv6: crafted /proc/net/if_inet6 (the eth0 entries match by their
+        # /64 networks)
+        with unittest.mock.patch("os.path.exists", return_value=True):
+            for addr, expected in (
+                ("2001:db8::42", "eth0"),
+                ("fe80::1", "eth0"),
+                ("2001:db9::1", ""),
+            ):
+                m = unittest.mock.mock_open(read_data=self.PROC_IF_INET6)
+                with unittest.mock.patch("builtins.open", m):
+                    self.assertEqual(ufw.util.get_if_from_ip(addr), expected)
+                m.assert_called_once_with("/proc/net/if_inet6")
+
+        # no IPv6 on the host
+        with unittest.mock.patch("os.path.exists", return_value=False):
+            tests.unit.support.check_for_exception(
+                self, OSError, ufw.util.get_if_from_ip, "::1"
+            )
 
     def test__get_proc_inodes(self):
         """Test _get_proc_inodes()"""
