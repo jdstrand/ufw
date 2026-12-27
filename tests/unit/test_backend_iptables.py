@@ -925,6 +925,9 @@ class StatusAndPolicyTestCase(BackendIptablesTestBase):
         def fake_close(fns, update=True):
             calls["n"] += 1
             if calls["n"] > 1:  # first call is set_default()'s
+                # fail, but don't leave the files open or the temporary file
+                # behind for the tests that run after this one
+                real_close(fns, False)
                 raise Exception("boom")
             return real_close(fns, update)
 
@@ -1181,7 +1184,15 @@ class RulesFileIOTestCase(BackendIptablesTestBase):
         )
         self.backend.defaults["loglevel"] = "low"
 
-        with unittest.mock.patch("ufw.util.close_files", side_effect=OSError("boom")):
+        real_close = ufw.util.close_files
+
+        def fake_close(fns, *_args):
+            # fail, but don't leave the files open or the temporary file
+            # behind for the tests that run after this one
+            real_close(fns, False)
+            raise OSError("boom")
+
+        with unittest.mock.patch("ufw.util.close_files", side_effect=fake_close):
             self.assertRaises(OSError, self.backend._write_rules, False)
 
     def test__get_lists_from_formatted(self):
