@@ -45,6 +45,14 @@ def skipped(cls, s):
     return False
 
 
+def deprecation_warnings(caught):
+    """The DeprecationWarnings in what warnings.catch_warnings() recorded.
+    The rest is not for the caller: eg, a ResourceWarning for what an earlier
+    test left behind that happens to be freed while recording.
+    """
+    return [w for w in caught if issubclass(w.category, DeprecationWarning)]
+
+
 def recursive_rm(dirPath, contents_only=False):
     """recursively remove directory"""
     names = os.listdir(dirPath)

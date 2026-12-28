@@ -751,7 +751,7 @@ class UFWBackend(metaclass=abc.ABCMeta):
 
     @abc.abstractmethod
     def set_rule(self, rule: UFWRule, allow_reload: bool) -> str:
-        """Update firewall with rule"""
+        """Update firewall with rule (allow_reload=False is deprecated)"""
         raise NotImplementedError  # pragma: nocover
 
     @abc.abstractmethod
