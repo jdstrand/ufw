@@ -3,6 +3,9 @@ ufw (0.36.3) UNRELEASED; urgency=medium
   * tests/unit: update to use assertEqual for python 3.12 (LP: #2051540,
     Closes: 1061763)
   * fix: update 're' invocations for 3.12 syntax warnings
+  * setup.cfg: fix python_requires so that it is used. It had no '=' and
+    setuptools ignored it, so the package did not say that it needs
+    Python 3.8 or later
   * measure test coverage as the union of the unit and functional suites:
     'make coverage' now runs both runners and combines the results, and CI
     publishes the per-module table on the workflow summary page, failing
