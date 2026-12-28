@@ -27,7 +27,7 @@ import gettext
 from typing import Optional, List, Any
 
 from ufw.common import UFWError, UFWRule
-from ufw.util import warn, debug, msg, cmd, cmd_pipe, _findpath
+from ufw.util import warn, debug, deprecated, msg, cmd, cmd_pipe, _findpath
 import ufw.backend
 import ufw.common
 import ufw.util
@@ -1084,7 +1084,12 @@ class UFWBackendIptables(ufw.backend.UFWBackend):
         * inserting the rule if possible and firewall enabled
         * updating user rules file
         * reloading the user rules file if rule is modified
+
+        allow_reload=False is deprecated: ufw does not use it and what it
+        leaves for the caller's reload is not in the running firewall.
         """
+        if not allow_reload:
+            deprecated("set_rule-allow_reload")
 
         # Initialize the capabilities database
         self.initcaps()

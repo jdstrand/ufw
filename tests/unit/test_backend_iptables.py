@@ -1367,6 +1367,11 @@ class LifecycleTestCase(BackendIptablesTestBase):
 class SetRuleBranchesTestCase(BackendIptablesTestBase):
     """set_rule() validation/skip branches and live-firewall paths (fakes)"""
 
+    def _set_rule_skip_reload(self, rule):
+        """set_rule() without a reload, which is deprecated"""
+        with self.assertWarns(DeprecationWarning):
+            return self.backend.set_rule(rule, allow_reload=False)
+
     def _rule(self, cmd_args, v6=False):
         pr = ufw.frontend.parse_command(["ufw"] + cmd_args)
         r = pr.data["rule"].dup_rule()
@@ -1473,7 +1478,7 @@ class SetRuleBranchesTestCase(BackendIptablesTestBase):
         self.backend.rules = [self._rule(["allow", "80"])]
         r = self._rule(["allow", "22"])
         r.set_position(1)
-        res = self.backend.set_rule(r, allow_reload=False)
+        res = self._set_rule_skip_reload(r)
         self.assertEqual(res, "Rule inserted (skipped reloading firewall)")
 
     def test_set_rule_live_delete(self):
@@ -1523,6 +1528,37 @@ class SetRuleBranchesTestCase(BackendIptablesTestBase):
             except ufw.common.UFWError as e:
                 self.assertEqual(e.value, "boom")
 
+    def test_set_rule_allow_reload_false_deprecated(self):
+        """Test set_rule() - allow_reload=False is deprecated"""
+        import warnings
+
+        # the firewall doesn't need to be running
+        for enabled in ("no", "yes"):
+            self.backend.dryrun = False
+            self.backend.defaults["enabled"] = enabled
+            self.backend.rules = []
+
+            with warnings.catch_warnings(record=True) as caught:
+                warnings.simplefilter("always")
+                self.backend.set_rule(self._rule(["allow", "22"]), allow_reload=False)
+            caught = tests.unit.support.deprecation_warnings(caught)
+            self.assertEqual(1, len(caught), caught)
+            self.assertIs(DeprecationWarning, caught[0].category)
+            self.assertEqual(
+                "set_rule(): allow_reload=False is deprecated and will be "
+                "removed in ufw 0.39",
+                str(caught[0].message),
+            )
+            # the caller is what is reported
+            self.assertEqual(__file__, caught[0].filename)
+
+            # no warning otherwise
+            with warnings.catch_warnings(record=True) as caught:
+                warnings.simplefilter("always")
+                self.backend.set_rule(self._rule(["allow", "23"]))
+                self.backend.set_rule(self._rule(["allow", "24"]), allow_reload=True)
+            self.assertEqual([], tests.unit.support.deprecation_warnings(caught))
+
     def test_set_rule_live_delete_skip_reload(self):
         """Test set_rule() - delete a route rule without reloading"""
         self.backend.dryrun = False
@@ -1532,7 +1568,7 @@ class SetRuleBranchesTestCase(BackendIptablesTestBase):
 
         r = self._rule(route)
         r.remove = True
-        res = self.backend.set_rule(r, allow_reload=False)
+        res = self._set_rule_skip_reload(r)
         self.assertEqual(res, "Rule deleted (skipped reloading firewall)")
 
         # v6 is reported once
@@ -1540,7 +1576,7 @@ class SetRuleBranchesTestCase(BackendIptablesTestBase):
         self.backend.rules6 = [self._rule(["allow", "22"], v6=True)]
         r = self._rule(["allow", "22"], v6=True)
         r.remove = True
-        res = self.backend.set_rule(r, allow_reload=False)
+        res = self._set_rule_skip_reload(r)
         self.assertEqual(res, "Rule deleted (v6) (skipped reloading firewall)")
 
     def test_set_rule_live_check_failure(self):
@@ -1558,7 +1594,7 @@ class SetRuleBranchesTestCase(BackendIptablesTestBase):
                 ufw.backend_iptables, "cmd", return_value=(1, "")
             ):
                 try:
-                    self.backend.set_rule(r, allow_reload=False)
+                    self._set_rule_skip_reload(r)
                     self.fail("UFWError not thrown")
                 except ufw.common.UFWError as e:
                     self.assertEqual(e.value, "Could not update running firewall")
@@ -1657,7 +1693,10 @@ class SetRuleBranchesTestCase(BackendIptablesTestBase):
                 with unittest.mock.patch.object(
                     self.backend, "_reload_user_rules"
                 ) as reload:
-                    res = self.backend.set_rule(r, allow_reload=allow_reload)
+                    if allow_reload:
+                        res = self.backend.set_rule(r)
+                    else:
+                        res = self._set_rule_skip_reload(r)
         return res, seen, reload.call_count
 
     def test_set_rule_live_limit(self):

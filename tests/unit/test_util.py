@@ -17,10 +17,12 @@
 #
 
 import unittest
+import unittest.mock
 import tests.unit.support
 import ufw.util
 import ufw.common
 
+import configparser
 import errno
 import os
 import re
@@ -28,6 +30,29 @@ import socket
 from io import StringIO
 import sys
 import tempfile
+import warnings
+
+
+def release(version):
+    """The leading numbers of a version: '0.38.0-rc.1' is (0, 38, 0)"""
+    parts = []
+    for part in version.split("."):
+        m = re.match(r"\d+", part)
+        if m is None:
+            break
+        parts.append(int(m.group()))
+        if m.group() != part:
+            break
+    return tuple(parts)
+
+
+def deprecations_due(version, deprecations):
+    """The names in deprecations that 'version' should no longer have"""
+    return sorted(
+        name
+        for name, (_, removed_in) in deprecations.items()
+        if release(version)[:2] >= release(removed_in)
+    )
 
 
 class UtilTestCase(unittest.TestCase):
@@ -1373,6 +1398,76 @@ AAA
         self.assertEqual(ufw.util._findpath("/", "/prefix"), "/prefix")
         self.assertEqual(ufw.util._findpath("/etc/ufw", "/prefix"), "/prefix/etc/ufw")
         self.assertEqual(ufw.util._findpath("etc/ufw", "/prefix"), "/prefix/etc/ufw")
+
+    def test_deprecated(self):
+        """Test deprecated()"""
+
+        def has_deprecated_arg():
+            ufw.util.deprecated("ufw-test")
+
+        table = {"ufw-test": ("some_func(): arg=None", "1.2")}
+        with unittest.mock.patch.dict(ufw.util.DEPRECATIONS, table, clear=True):
+            with warnings.catch_warnings(record=True) as caught:
+                warnings.simplefilter("always")
+                has_deprecated_arg()
+                lineno = sys._getframe().f_lineno - 1
+            self.assertRaises(KeyError, ufw.util.deprecated, "nonexistent")
+
+        caught = tests.unit.support.deprecation_warnings(caught)
+        self.assertEqual(1, len(caught), caught)
+        self.assertIs(DeprecationWarning, caught[0].category)
+        self.assertEqual(
+            "some_func(): arg=None is deprecated and will be removed in ufw 1.2",
+            str(caught[0].message),
+        )
+        # reported against the caller of the function with what is deprecated
+        self.assertEqual((__file__, lineno), (caught[0].filename, caught[0].lineno))
+
+    def test_deprecations_due_check(self):
+        """Test the check that test_deprecations_not_due() relies on"""
+        self.assertEqual((0, 36, 3), release("0.36.3"))
+        self.assertEqual((0, 37, 0), release("0.37.0-rc.1"))
+        self.assertEqual((0, 38), release("0.38rc1"))
+        self.assertEqual((1,), release("1"))
+        self.assertEqual((), release("#VERSION#"))
+
+        table = {
+            "b": ("b()", "0.38"),
+            "a": ("a()", "0.38"),
+            "later": ("later()", "0.40"),
+            "next-major": ("major()", "1.0"),
+        }
+        for version in ("0.36.3", "0.37", "0.37.0-rc.1", "0.37.99"):
+            self.assertEqual([], deprecations_due(version, table), version)
+        for version in ("0.38", "0.38.0-rc.1", "0.38rc1", "0.38.1", "0.39.2"):
+            self.assertEqual(["a", "b"], deprecations_due(version, table), version)
+        self.assertEqual(["a", "b", "later"], deprecations_due("0.40", table))
+        for version in ("1.0", "1.0.0-rc.1", "2.1"):
+            self.assertEqual(
+                ["a", "b", "later", "next-major"],
+                deprecations_due(version, table),
+                version,
+            )
+
+    def test_deprecations_not_due(self):
+        """Test that nothing in DEPRECATIONS outlives its release"""
+        for name, (what, removed_in) in ufw.util.DEPRECATIONS.items():
+            self.assertTrue(what, name)
+            # removals are for a 'major.minor' release
+            self.assertRegex(removed_in, r"^\d+\.\d+$", name)
+
+        setup_cfg = os.path.join(os.path.dirname(__file__), "..", "..", "setup.cfg")
+        config = configparser.ConfigParser()
+        self.assertEqual([setup_cfg], config.read(setup_cfg))
+        version = config["metadata"]["version"]
+        self.assertEqual(3, len(release(version)), version)
+
+        self.assertEqual(
+            [],
+            deprecations_due(version, ufw.util.DEPRECATIONS),
+            "ufw %s still has what was to be removed: remove it and its "
+            "entry in ufw.util.DEPRECATIONS" % version,
+        )
 
 
 def test_main():  # used by runner.py

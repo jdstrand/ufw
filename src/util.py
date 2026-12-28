@@ -28,6 +28,7 @@ import socket
 import struct
 import subprocess
 import sys
+import warnings
 
 from functools import reduce
 from tempfile import mkstemp, mktemp
@@ -42,6 +43,14 @@ tr = gettext.gettext
 long = int
 
 DEBUGGING = False
+
+# What is deprecated: a description for the warning and the release that
+# removes it, as 'major.minor'. Remove the entry along with what it names.
+# The unit tests fail when the version in setup.cfg reaches that release and
+# the entry is still here.
+DEPRECATIONS: Dict[str, Tuple[str, str]] = {
+    "set_rule-allow_reload": ("set_rule(): allow_reload=False", "0.39"),
+}
 msg_output = None  # for redirecting stdout in msg() and write_to_file()
 
 # We support different protocols these days and only come combinations are
@@ -347,6 +356,18 @@ def warn(out: str) -> None:
         _print(sys.stderr, "WARN: %s\n" % out)
     except IOError:  # pragma: no cover
         pass
+
+
+def deprecated(name: str) -> None:
+    """Warn that something in DEPRECATIONS is used. This is for the function
+    that has what is deprecated: the warning is reported against its caller.
+    """
+    (what, removed_in) = DEPRECATIONS[name]
+    warnings.warn(
+        "%s is deprecated and will be removed in ufw %s" % (what, removed_in),
+        DeprecationWarning,
+        stacklevel=3,
+    )
 
 
 def msg(out: str, output: IO[Any] = sys.stdout, newline: bool = True) -> None:
