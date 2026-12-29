@@ -691,6 +691,29 @@ class UtilTestCase(unittest.TestCase):
         ufw.util.msg_output.close()
         ufw.util.msg_output = None
 
+    def test_write_to_file_short_writes(self):
+        """Test write_to_file() - goes on after a write(2) that wrote less than
+        it was given, and errors out when there is no space for the rest"""
+        self.tmpdir = tempfile.mkdtemp()
+        fn = os.path.join(self.tmpdir, "foo")
+        content = "0123456789\nCOMMIT\n"
+        real_write = os.write
+
+        with open(fn, "wb") as f:
+            with unittest.mock.patch(
+                "os.write", side_effect=lambda fd, data: real_write(fd, data[:7])
+            ) as fake_write:
+                ufw.util.write_to_file(f.fileno(), content)
+        self.assertEqual(fake_write.call_count, 3)
+        with open(fn) as f:
+            self.assertEqual(f.read(), content)
+
+        with open(fn, "wb") as f:
+            with tests.unit.support.max_file_size(7):
+                self.assertRaises(OSError, ufw.util.write_to_file, f.fileno(), content)
+        # it was a short write: part of it is there
+        self.assertEqual(os.path.getsize(fn), 7)
+
     def test_close_files(self):
         """Test close_files()"""
         self.tmpdir = tempfile.mkdtemp()
@@ -779,27 +802,18 @@ class UtilTestCase(unittest.TestCase):
             f.write(orig_content)
 
         # a failing rename leaves the original untouched (all writing happened
-        # off to the side) and cleans up the tempfile
-        fns = ufw.util.open_files(tmp)
-        ufw.util.write_to_file(fns["tmp"], "partial")
-        with unittest.mock.patch("os.rename", side_effect=OSError("boom")):
-            tests.unit.support.check_for_exception(
-                self, OSError, ufw.util.close_files, fns, True
-            )
-        with open(tmp) as f:
-            self.assertEqual(f.read(), orig_content)
-        self.assertFalse(os.path.exists(fns["tmpname"]))
-
-        # same for a failure before the rename (e.g. the content fsync)
-        fns = ufw.util.open_files(tmp)
-        ufw.util.write_to_file(fns["tmp"], "partial")
-        with unittest.mock.patch("os.fsync", side_effect=OSError("boom")):
-            tests.unit.support.check_for_exception(
-                self, OSError, ufw.util.close_files, fns, True
-            )
-        with open(tmp) as f:
-            self.assertEqual(f.read(), orig_content)
-        self.assertFalse(os.path.exists(fns["tmpname"]))
+        # off to the side) and cleans up the tempfile. Same for a failure
+        # before the rename (the content's fsync, setting the metadata) and
+        # for Ctrl-C
+        for func in ("os.rename", "os.fsync", "shutil.copystat"):
+            for exc in (OSError("boom"), SystemExit(), KeyboardInterrupt()):
+                fns = ufw.util.open_files(tmp)
+                ufw.util.write_to_file(fns["tmp"], "partial")
+                with unittest.mock.patch(func, side_effect=exc):
+                    self.assertRaises(type(exc), ufw.util.close_files, fns, True)
+                with open(tmp) as f:
+                    self.assertEqual(f.read(), orig_content)
+                self.assertFalse(os.path.exists(fns["tmpname"]))
 
         # and for a failed close of the tempfile after a good fsync
         fns = ufw.util.open_files(tmp)
@@ -812,6 +826,27 @@ class UtilTestCase(unittest.TestCase):
         with open(tmp) as f:
             self.assertEqual(f.read(), orig_content)
         self.assertFalse(os.path.exists(fns["tmpname"]))
+
+    def test_close_files_interrupted_after_rename(self):
+        """Test close_files() - Ctrl-C during the rename is seen when that is
+        done: ufw is interrupted, the update didn't fail"""
+        self.tmpdir = tempfile.mkdtemp()
+        tmp = os.path.join(self.tmpdir, "user.rules")
+        with open(tmp, "w") as f:
+            f.write("old content\nCOMMIT\n")
+        real_rename = os.rename
+
+        def rename(src, dst):
+            real_rename(src, dst)
+            raise KeyboardInterrupt()
+
+        fns = ufw.util.open_files(tmp)
+        ufw.util.write_to_file(fns["tmp"], "new content\nCOMMIT\n")
+        with unittest.mock.patch("os.rename", side_effect=rename):
+            self.assertRaises(KeyboardInterrupt, ufw.util.close_files, fns, True)
+        with open(tmp) as f:
+            self.assertEqual(f.read(), "new content\nCOMMIT\n")
+        self.assertEqual(os.listdir(self.tmpdir), ["user.rules"])
 
     def test_close_files_durability(self):
         """Test close_files() - content is fsynced; dir fsync is best effort"""
@@ -845,17 +880,26 @@ class UtilTestCase(unittest.TestCase):
         with open(tmp, "w") as f:
             f.write("old\n")
 
-        fns = ufw.util.open_files(tmp)
-        ufw.util.write_to_file(fns["tmp"], "new\n")
         st = os.stat(tmp)
-        # pretend the original belongs to someone else (as when root replaces
-        # a package-owned file) and verify the chown non-root cannot perform
+        # pretend that the tempfile isn't owned like the original: root
+        # replaces another user's file or, for the group, the directory is
+        # setgid. Verify the chown since non-root cannot perform it
+        for uid, gid in ((1, 0), (0, 1)):
+            tmp_st = unittest.mock.Mock(st_uid=st.st_uid + uid, st_gid=st.st_gid + gid)
+            fns = ufw.util.open_files(tmp)
+            ufw.util.write_to_file(fns["tmp"], "new\n")
+            with unittest.mock.patch("os.fchown") as fake_chown:
+                with unittest.mock.patch("os.fstat", return_value=tmp_st):
+                    ufw.util.close_files(fns)
+            fake_chown.assert_called_once_with(fns["tmp"], st.st_uid, st.st_gid)
+            with open(tmp) as f:
+                self.assertEqual(f.read(), "new\n")
+
+        # nothing to do when it is
+        fns = ufw.util.open_files(tmp)
         with unittest.mock.patch("os.fchown") as fake_chown:
-            with unittest.mock.patch("os.geteuid", return_value=st.st_uid + 1):
-                ufw.util.close_files(fns)
-        fake_chown.assert_called_once_with(fns["tmp"], st.st_uid, st.st_gid)
-        with open(tmp) as f:
-            self.assertEqual(f.read(), "new\n")
+            ufw.util.close_files(fns)
+        fake_chown.assert_not_called()
 
     def test_close_files_foreign_ownership_keeps_setgid(self):
         """Test close_files() - ownership is set before the mode copy, so
@@ -870,10 +914,11 @@ class UtilTestCase(unittest.TestCase):
         fns = ufw.util.open_files(tmp)
         ufw.util.write_to_file(fns["tmp"], "new\n")
         st = os.stat(tmp)
-        # pretending the euid differs forces the ownership branch; the
-        # fchown to our own uid/gid is real (permitted without privilege)
+        # pretending the tempfile's owner differs forces the ownership branch;
+        # the fchown to our own uid/gid is real (permitted without privilege)
         # and really clears setuid/setgid from the fd's current mode
-        with unittest.mock.patch("os.geteuid", return_value=st.st_uid + 1):
+        tmp_st = unittest.mock.Mock(st_uid=st.st_uid + 1, st_gid=st.st_gid)
+        with unittest.mock.patch("os.fstat", return_value=tmp_st):
             ufw.util.close_files(fns)
         self.assertEqual(os.stat(tmp).st_mode & 0o7777, 0o2750)
 
@@ -909,25 +954,60 @@ class UtilTestCase(unittest.TestCase):
         self.assertEqual(st.st_mode & 0o7777, 0o640)
         self.assertFalse(os.path.exists(fns["tmpname"]))
 
-    def test_close_files_mount_point_failure_cleans_up(self):
-        """Test close_files() - a failed in-place update raises and removes
-        the tempfile; the original is truncated, never a mix of old and new"""
+    def _assert_kept(self, fns, stderr):
+        """The tempfile is still there, complete, and the warning names it"""
+        with open(fns["tmpname"]) as f:
+            self.assertEqual(f.read(), "new content\nCOMMIT\n")
+        self.assertTrue(
+            stderr.endswith(
+                "WARN: '%s' may be truncated: its complete content is in '%s'\n"
+                % (fns["origname"], fns["tmpname"])
+            ),
+            stderr,
+        )
+
+    def test_close_files_mount_point_failure_keeps_tempfile(self):
+        """Test close_files() - a failed in-place update raises. The original
+        is truncated, never a mix of old and new, so the tempfile is the only
+        complete copy"""
         self.tmpdir = tempfile.mkdtemp()
         tmp = os.path.join(self.tmpdir, "user.rules")
         with open(tmp, "w") as f:
             f.write("old content\nCOMMIT\n")
 
+        for exc in (OSError("boom"), SystemExit(), KeyboardInterrupt()):
+            fns = ufw.util.open_files(tmp)
+            ufw.util.write_to_file(fns["tmp"], "new content\nCOMMIT\n")
+            err = io.StringIO()
+            with unittest.mock.patch(
+                "os.rename", side_effect=OSError(errno.EBUSY, "busy")
+            ):
+                with unittest.mock.patch("shutil.copyfileobj", side_effect=exc):
+                    with contextlib.redirect_stderr(err):
+                        self.assertRaises(type(exc), ufw.util.close_files, fns, True)
+            self._assert_kept(fns, err.getvalue())
+            with open(tmp) as f:
+                self.assertEqual(f.read(), "")
+
+    def test_close_files_mount_point_not_writable(self):
+        """Test close_files() - a mount point that can't be written (eg, a
+        read-only bind mount) isn't touched, so there is nothing to keep"""
+        self.tmpdir = tempfile.mkdtemp()
+        tmp = os.path.join(self.tmpdir, "user.rules")
+        with open(tmp, "w") as f:
+            f.write("old content\nCOMMIT\n")
+        os.chmod(tmp, 0o400)
+
         fns = ufw.util.open_files(tmp)
         ufw.util.write_to_file(fns["tmp"], "new content\nCOMMIT\n")
+        err = io.StringIO()
         with unittest.mock.patch("os.rename", side_effect=OSError(errno.EBUSY, "busy")):
-            with unittest.mock.patch("shutil.copyfileobj", side_effect=OSError("boom")):
-                with contextlib.redirect_stderr(io.StringIO()):
-                    tests.unit.support.check_for_exception(
-                        self, OSError, ufw.util.close_files, fns, True
-                    )
-        self.assertFalse(os.path.exists(fns["tmpname"]))
+            with contextlib.redirect_stderr(err):
+                self.assertRaises(PermissionError, ufw.util.close_files, fns, True)
+        self.assertNotIn("truncated", err.getvalue())
+        self.assertEqual(os.listdir(self.tmpdir), ["user.rules"])
         with open(tmp) as f:
-            self.assertEqual(f.read(), "")
+            self.assertEqual(f.read(), "old content\nCOMMIT\n")
 
     def test_copy_backup(self):
         """Test copy_backup() - private, exclusive copy with the mode kept"""
@@ -1012,18 +1092,18 @@ class UtilTestCase(unittest.TestCase):
                 self.assertEqual(f.read(), "old content, longer than the new\nCOMMIT\n")
             self.assertFalse(os.path.exists(fns["tmpname"]))
 
-    def test_open_files_unwritable_dir_failure_cleans_up(self):
+    def test_open_files_unwritable_dir_failure_keeps_tempfile(self):
         """Test close_files() - a failed in-place update of a TMPDIR-staged
-        file raises and removes the tempfile"""
+        file raises and keeps the tempfile"""
         with self._file_in_unwritable_dir() as fn:
             fns = ufw.util.open_files(fn)
+            self.addCleanup(os.unlink, fns["tmpname"])
             ufw.util.write_to_file(fns["tmp"], "new content\nCOMMIT\n")
+            err = io.StringIO()
             with unittest.mock.patch("shutil.copyfileobj", side_effect=OSError("boom")):
-                with contextlib.redirect_stderr(io.StringIO()):
-                    tests.unit.support.check_for_exception(
-                        self, OSError, ufw.util.close_files, fns, True
-                    )
-            self.assertFalse(os.path.exists(fns["tmpname"]))
+                with contextlib.redirect_stderr(err):
+                    self.assertRaises(OSError, ufw.util.close_files, fns, True)
+            self._assert_kept(fns, err.getvalue())
 
     def test_open_files_staging_failure(self):
         """Test open_files() - only a directory that refuses the staging file

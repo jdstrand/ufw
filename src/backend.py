@@ -376,7 +376,7 @@ class UFWBackend(metaclass=abc.ABCMeta):
             # Add the entry if not found
             if not found:
                 ufw.util.write_to_file(fd, opt + "=" + value + "\n")
-        except Exception:
+        except (Exception, SystemExit, KeyboardInterrupt):
             # don't leave the staging tempfile behind
             ufw.util.close_files(fns, False)
             raise

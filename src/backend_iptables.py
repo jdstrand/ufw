@@ -181,7 +181,7 @@ class UFWBackendIptables(ufw.backend.UFWBackend):
                             ufw.util.write_to_file(fd, pat.sub(new_log_str, line))
                         else:
                             ufw.util.write_to_file(fd, line)
-                except Exception:
+                except (Exception, SystemExit, KeyboardInterrupt):
                     # don't leave the staging tempfile behind
                     ufw.util.close_files(fns, False)
                     raise
@@ -1115,7 +1115,7 @@ class UFWBackendIptables(ufw.backend.UFWBackend):
                 ufw.util.write_to_file(fd, "### END RATE LIMITING ###\n")
 
             ufw.util.write_to_file(fd, "COMMIT\n")
-        except Exception:
+        except (Exception, SystemExit, KeyboardInterrupt):
             # don't leave the staging tempfile behind
             ufw.util.close_files(fns, False)
             raise
@@ -1702,7 +1702,7 @@ class UFWBackendIptables(ufw.backend.UFWBackend):
                 with open(src) as origfd:
                     ufw.util.write_to_file(tmp, origfd.read())
                 shutil.copymode(old, tmpname)
-            except Exception:
+            except (Exception, SystemExit, KeyboardInterrupt):
                 os.close(tmp)
                 os.unlink(tmpname)
                 raise

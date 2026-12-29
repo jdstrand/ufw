@@ -18,8 +18,10 @@
 # run_unittest() inspired by Lib/test/support.py from Python 3.1
 # Copyright (c) 2001-2010 Python Software Foundation; All Rights Reserved
 
+import contextlib
 import unittest
 import os
+import resource
 import subprocess
 import sys
 
@@ -177,6 +179,18 @@ def init_gettext():
         tr = gettext.gettext
 
     return tr
+
+
+@contextlib.contextmanager
+def max_file_size(size):
+    """Files can't get bigger than size bytes, which looks like a full disk to
+    ufw: the write(2) that reaches it is cut short and the next one fails"""
+    old = resource.getrlimit(resource.RLIMIT_FSIZE)
+    resource.setrlimit(resource.RLIMIT_FSIZE, (size, old[1]))
+    try:
+        yield
+    finally:
+        resource.setrlimit(resource.RLIMIT_FSIZE, old)
 
 
 def check_for_exception(t, expectedException, func, *args):

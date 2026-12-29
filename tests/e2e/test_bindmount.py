@@ -23,6 +23,7 @@
 
 import glob
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -124,6 +125,49 @@ class BindMountE2E(MountE2ETestCase):
         content = self.read(backing)
         self.assertIn("--dport 8080", content)
         self.assertTrue(content.endswith("COMMIT\n"), content)
+        self.assertEqual(self._staging_leftovers(), [])
+
+    def test_rule_change_with_bind_mounted_rules_file_on_full_filesystem(self):
+        """A bind-mounted user.rules on a filesystem without space for the new
+        rule ends up truncated. The complete rules must still be somewhere and
+        ufw says where."""
+        self.assert_ok("allow", "22/tcp", "comment", "x")
+        # ufw keeps the comment, so the file stays just below one page
+        page = os.sysconf("SC_PAGESIZE")
+        content = self.read(self.user_rules)
+        pad = "78" * ((page - 10 - len(content)) // 2)
+        with open(self.user_rules, "w") as f:
+            f.write(content.replace("comment=78", "comment=78" + pad))
+        one_page_fs = os.path.join(self.backing_dir, "tmpfs")
+        os.mkdir(one_page_fs)
+        self._mount("-t", "tmpfs", "-o", "size=%d" % page, "tmpfs", one_page_fs)
+        self._bind(self.user_rules, backing_dir=one_page_fs)
+
+        out = self.assert_fail("allow", "8080/tcp")
+        m = re.search(
+            "WARN: '%s' may be truncated: its complete content is in '(.*)'"
+            % (re.escape(self.user_rules)),
+            out,
+        )
+        assert m is not None, out
+        self.assertEqual([m.group(1)], self._staging_leftovers())
+        content = self.read(m.group(1))
+        self.assertIn("--dport 22 ", content)
+        self.assertIn("--dport 8080 ", content)
+        self.assertTrue(content.endswith("COMMIT\n"), content)
+        self.assertFalse(self.read(self.user_rules).endswith("COMMIT\n"))
+
+    def test_read_only_bind_mounted_after_rules(self):
+        """A read-only bind mount can't be updated. ufw fails, leaves the file
+        as it is, doesn't claim otherwise and cleans up."""
+        after_rules = os.path.join(self.etc, "ufw", "after.rules")
+        self._mount("-o", "bind,ro", after_rules, after_rules)
+        before = self.read(after_rules)
+
+        out = self.assert_fail("default", "allow", "incoming")
+        self.assertIn("Read-only file system", out)
+        self.assertNotIn("truncated", out)
+        self.assertEqual(self.read(after_rules), before)
         self.assertEqual(self._staging_leftovers(), [])
 
     def test_rule_changes_with_bind_mounted_parent_directory(self):
