@@ -93,28 +93,34 @@ class CorruptionTests(FunctionalTestCase):
         self.assertIn("443", self.read(self.user_rules))
         self.assertEqual(self.read(self.user6_rules), before6)
 
-    def test_truncated_v6_file_guarded_while_ipv6_disabled(self):
-        """user6.rules is guarded even under IPV6=no ('logging on' and app
-        updates rewrite it regardless of the setting)"""
-        self.assert_ok("allow", "80")
-        self._truncate(self.user6_rules)
+    def test_v6_file_left_alone_while_ipv6_disabled(self):
+        """user6.rules isn't loaded under IPV6=no: ufw works whether or not it
+        is damaged, and keeps its rules for when IPv6 is enabled again"""
+        self.enable_ipv6()
+        self.assert_ok("allow", "Samba")
+        intact = self.read(self.user6_rules)
+        self.set_default("IPV6", "no")
 
-        # warned about even though the file is never parsed
-        r = self.ufw("status")
-        self.assertEqual(r.rc, 0, r.out)
-        self.assertIn("looks truncated", r.out)
-        self.assertIn(self.user6_rules, r.out)
+        for truncated in (True, False):
+            self.write_file(self.user6_rules, intact)
+            if truncated:
+                self._truncate(self.user6_rules)
+            before6 = self.read(self.user6_rules)
+            for args in (
+                ("status",),
+                ("allow", "443"),
+                ("logging", "medium"),
+                ("app", "update", "Samba"),
+                ("delete", "allow", "443"),
+            ):
+                self.assertNotIn("truncated", self.assert_ok(*args))
+                self.assertEqual(self.read(self.user6_rules), before6, args)
 
-        # v4-only rule changes don't touch user6.rules and still work
-        self.assert_ok("allow", "443")
-
-        # 'logging on' rewrites both families' files: the damaged v6 file
-        # is refused, not silently regenerated without its rules
-        before6 = self.read(self.user6_rules)
-        out = self.assert_fail("logging", "on")
-        self.assertIn("Refusing to rewrite truncated", out)
-        self.assertIn(self.user6_rules, out)
-        self.assertEqual(self.read(self.user6_rules), before6)
+        self.enable_ipv6()
+        self.assert_ok("allow", "22")
+        content = self.read(self.user6_rules)
+        self.assertIn("Samba", content)
+        self.assertIn("--dport 22", content)
 
 
 def test_main():

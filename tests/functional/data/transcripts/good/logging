@@ -1655,11 +1655,6 @@ O Logging disabled
 + -I ufw-user-logging-output -j RETURN
 + -I ufw-user-logging-forward -j RETURN
 - -A ufw-user-limit -m limit --limit 3/minute -j LOG --log-prefix "[UFW LIMIT BLOCK] "
--6 -A ufw6-after-logging-input -j LOG --log-prefix "[UFW BLOCK] " -m limit --limit 3/min --limit-burst 10
--6 -A ufw6-after-logging-forward -j LOG --log-prefix "[UFW BLOCK] " -m limit --limit 3/min --limit-burst 10
--6 -I ufw6-logging-deny -m conntrack --ctstate INVALID -j RETURN -m limit --limit 3/min --limit-burst 10
--6 -A ufw6-logging-deny -j LOG --log-prefix "[UFW BLOCK] " -m limit --limit 3/min --limit-burst 10
--6 -A ufw6-logging-allow -j LOG --log-prefix "[UFW ALLOW] " -m limit --limit 3/min --limit-burst 10
 ## 161: --dry-run allow 13 (rc=0)
 R ### tuple ### allow any 13 0.0.0.0/0 any 0.0.0.0/0 in
 R -A ufw-user-input -p tcp --dport 13 -j ACCEPT

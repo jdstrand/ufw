@@ -171,6 +171,40 @@ class ForceReloadE2E(E2ETestCase):
         )
 
 
+class Ipv6DisabledE2E(E2ETestCase):
+    """user6.rules isn't loaded with IPV6=no. A damaged one must not keep the
+    firewall from starting, now or on the next boot (LP: #2126805), and a good
+    one must still have its rules when IPv6 is enabled again."""
+
+    def test_user6_rules_left_alone(self):
+        self.enable_ipv6()
+        self.assert_ok("--force", "enable")
+        self.assert_ok("allow", "Samba")
+        intact = self.read(self.user6_rules)
+        self.set_default("IPV6", "no")
+
+        for content in ("", intact[: intact.index("COMMIT")], intact):
+            with open(self.user6_rules, "w") as f:
+                f.write(content)
+            for args in (
+                ("reload",),
+                ("logging", "medium"),
+                ("default", "deny", "incoming"),
+                ("app", "update", "Samba"),
+                ("disable",),
+                ("--force", "enable"),
+            ):
+                self.assertNotIn("truncated", self.assert_ok(*args))
+            self.assertIn("ENABLED=yes\n", self.read(self.ufw_conf))
+            self.assertEqual(self.read(self.user6_rules), content)
+
+        self.enable_ipv6()
+        self.assert_ok("reload")
+        self.assertIn(
+            "--dports 139,445 ", self.raw_iptables("-S", "ufw6-user-input", v6=True).out
+        )
+
+
 class ResetE2E(E2ETestCase):
     """`ufw reset` must back up every on-disk rule file, tear the firewall out
     of the kernel, and clear the user rules. Distilled from root/live "Reset
@@ -204,5 +238,5 @@ class ResetE2E(E2ETestCase):
 
 def test_main():
     tests.functional.support.run_e2e(
-        InitEquivalenceE2E, InitChurnE2E, ForceReloadE2E, ResetE2E
+        InitEquivalenceE2E, InitChurnE2E, ForceReloadE2E, Ipv6DisabledE2E, ResetE2E
     )
