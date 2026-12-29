@@ -460,7 +460,8 @@ the REAL `iptables` backend (it is agnostic to `iptables-legacy` vs
 `iptables-nft`, using whichever is on `PATH`). Unlike the functional suite it
 applies rules to the kernel, so it verifies that `iptables`/`ip6tables-restore`
 accept what `ufw` generates and that the boot path (`ufw-init`), chain skeleton,
-reset, and default policy behave correctly against a live firewall. It also runs
+reset, and default policy behave correctly against a live firewall, and what
+`ufw enable` and `ufw reload` do when it doesn't start. It also runs
 `tests/check-requirements` and, when the kernel has the `recent` match for
 `ip6tables`, checks IPv6 rate limiting (skipped otherwise).
 

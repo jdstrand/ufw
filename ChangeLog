@@ -42,6 +42,21 @@ ufw (0.37.0) UNRELEASED; urgency=medium
       command. Each call left a file descriptor and a zombie behind until
       garbage collection
     - get_ip_from_if(): close the socket used for the address lookup
+  * src/frontend.py, src/ufw-init-functions: when the firewall does not
+    start (LP: #2170467):
+    - 'ufw reload' does not set ENABLED to 'no' in between. It was left at
+      that, so there was no firewall from the next boot on, with whatever
+      kept it from starting long gone
+    - 'ufw enable' exits with error if the firewall was already enabled. It
+      said that the firewall is active
+    - the next start loads everything again, also when the last one was
+      interrupted. If the user chains were there, it took a firewall that is
+      only partially loaded as started, so 'ufw enable' could not fix it.
+      The firewall is stopped first, so that before.init and after.init get
+      a stop before the next start
+    - 'ufw reload' and 'ufw default' start the firewall when stopping it
+      gave an error (eg, from before.init), instead of leaving the host
+      without one
   * tests: cover what only the archived shell tests for root checked: the
     exact 'ufw status' reports (tests/functional/test_status.py), IPv6
     rate limiting, interface names ending in '+', the interface lookup of

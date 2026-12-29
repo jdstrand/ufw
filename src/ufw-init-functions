@@ -110,10 +110,19 @@ delete_chains() {
 ufw_start() {
     out=""
     if [ "$ENABLED" = "yes" ] || [ "$ENABLED" = "YES" ]; then
-        if iptables -L ufw-user-input -n >/dev/null 2>&1 ; then
+        if iptables -L ufw-incomplete -n >/dev/null 2>&1 ; then
+            # The last start failed or was interrupted, so everything needs to
+            # be loaded again. Stop the firewall first: before.init and
+            # after.init get a stop before the next start, and INPUT isn't DROP
+            # while the rules are loaded (LP: 1946804). Ignore errors, since not
+            # everything may be there to stop.
+            ufw_stop || true
+            error=""
+        elif iptables -L ufw-user-input -n >/dev/null 2>&1 ; then
             echo "Firewall already started, use 'force-reload'"
             return 0
         fi
+
         for m in $IPT_MODULES
         do
             modprobe $m || true
@@ -129,6 +138,10 @@ ufw_start() {
                 out="${out}\n'$RULES_PATH/before.init start' exited with error"
             fi
         fi
+
+        # An empty chain that is deleted once everything is loaded. If it is
+        # there on the next start, this one failed or was interrupted.
+        iptables -N ufw-incomplete 2>/dev/null || true
 
         execs="iptables"
 
@@ -399,6 +412,7 @@ ufw_start() {
             /bin/echo -e "$out"
             return 1
         fi
+        iptables -X ufw-incomplete 2>/dev/null || true
     else
         out="Skip starting firewall: ufw (not enabled)"
     fi
@@ -456,6 +470,10 @@ ufw_stop() {
             error="yes"
         fi
     fi
+
+    # Only delete this now, so that the next start still loads everything again
+    # if this gets interrupted
+    iptables -X ufw-incomplete 2>/dev/null || true
 
     if [ "$error" = "yes" ]; then
         return 1
