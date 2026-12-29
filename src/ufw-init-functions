@@ -185,8 +185,12 @@ ufw_start() {
             # flush the chains (if they exist)
             if $exe -L ufw${type}-before-logging-input -n >/dev/null 2>&1 ; then
                 delete_chains $type || error="yes"
-            else
-                # setup all the primary chains
+            fi
+
+            # setup all the primary chains and the jumps to them, unless they
+            # are still there. Look for a track chain since the rules files also
+            # create most of the others.
+            if ! $exe -L ufw${type}-track-input -n >/dev/null 2>&1 ; then
                 printf "*filter\n"\
 "# primary chains\n"\
 ":ufw${type}-before-logging-input - [0:0]\n"\
@@ -409,6 +413,8 @@ ufw_start() {
         fi
 
         if [ "$error" = "yes" ]; then
+            # this is gone if something else replaced the rules in the meantime
+            iptables -N ufw-incomplete 2>/dev/null || true
             /bin/echo -e "$out"
             return 1
         fi
