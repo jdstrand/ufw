@@ -15,7 +15,6 @@
 # along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #
 
-import fcntl
 import io
 import os
 import runpy
@@ -232,16 +231,26 @@ class MainTestCase(unittest.TestCase):
         os.makedirs(lockdir)
         lockfile = os.path.join(lockdir, "ufw.lock")
 
+        # Keep a reference to the lock, or it is gone with main_ufw()'s
+        # variables even when that didn't release it. Taking the lock again
+        # wouldn't tell either since a process doesn't block itself
+        locks = []
+        real_create_lock = ufw.main.create_lock
+
+        def create_lock(**kwargs):
+            locks.append(real_create_lock(**kwargs))
+            return locks[0]
+
         ui = self._fake_ui()
         with unittest.mock.patch.object(ufw.frontend, "UFWFrontend", return_value=ui):
-            # no --dry-run: create_lock() really locks the file
-            (rc, out) = self._run_main(["--datadir=%s" % self.tmpdir, "status"])
+            with unittest.mock.patch.object(
+                ufw.main, "create_lock", side_effect=create_lock
+            ):
+                # no --dry-run: create_lock() really locks the file
+                (rc, out) = self._run_main(["--datadir=%s" % self.tmpdir, "status"])
         self.assertEqual(rc, 0)
-        self.assertTrue(os.path.exists(lockfile))
-        # released: an immediate second exclusive lock must not block
-        with open(lockfile, "w") as f:
-            fcntl.lockf(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            fcntl.lockf(f, fcntl.LOCK_UN)
+        self.assertEqual([lock.name for lock in locks], [lockfile])
+        self.assertTrue(locks[0].closed)
 
     def test_run_as_script(self):
         """Test main.py - __main__ invokes main_ufw()"""
