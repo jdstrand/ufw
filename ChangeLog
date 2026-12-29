@@ -88,6 +88,9 @@ ufw (0.37.0) UNRELEASED; urgency=medium
       rules file is a mount point
     - tests/e2e/test_concurrency.py: regression tests (torn reads during
       churn, SIGKILL mid-update, concurrent writers)
+    - tests/e2e/test_files.py: check that the rules and configuration
+      files that we ship and that ufw writes are complete and only have
+      printable ASCII
 
  -- Jamie Strandboge <jdstrand@ubuntu.com>  Thu, 02 Jul 2026 11:39:00 -0500
 

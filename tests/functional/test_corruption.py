@@ -80,9 +80,8 @@ class CorruptionTests(FunctionalTestCase):
 
         r = self.ufw("status")
         self.assertEqual(r.rc, 0, r.out)
-        self.assertIn("looks truncated", r.out)
-        self.assertIn(self.user6_rules, r.out)
-        self.assertNotIn(self.user_rules + " ", r.out)
+        self.assertIn("'%s' looks truncated" % self.user6_rules, r.out)
+        self.assertNotIn("'%s' looks truncated" % self.user_rules, r.out)
 
         # a both-families rule add: the v4 write goes through, the v6 write
         # is refused, and the damaged file is not touched

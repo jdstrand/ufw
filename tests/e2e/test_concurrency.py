@@ -21,10 +21,12 @@
 #  - SIGKILL at any point leaves a complete old or complete new file
 #  - concurrent writers lose no rules, on disk or in the kernel
 
+import glob
+import os
+import signal
 import subprocess
 import sys
 import threading
-import time
 
 import tests.functional.support
 from tests.functional.support import E2ETestCase, REPO_ROOT
@@ -44,6 +46,16 @@ class ConcurrencyE2E(E2ETestCase):
             stderr=subprocess.STDOUT,
             universal_newlines=True,
         )
+
+    def _rules_file(self):
+        """Differs once user.rules is written to or replaced"""
+        st = os.stat(self.user_rules)
+        return (st.st_ino, st.st_size, st.st_mtime_ns)
+
+    def _staged_files(self):
+        """The replacements for user.rules that ufw works on, or did until it
+        was killed"""
+        return glob.glob(os.path.join(self.etc, "ufw", ".user.rules.*"))
 
     def test_churn_never_exposes_torn_rules_file(self):
         """A reader polling user.rules during fail2ban-style churn must only
@@ -109,8 +121,8 @@ class ConcurrencyE2E(E2ETestCase):
         self.assertGreater(len(sizes), 1)
 
     def test_sigkill_mid_update_leaves_complete_file(self):
-        """SIGKILL swept across an insert's lifetime must leave a complete
-        old or complete new user.rules."""
+        """SIGKILL while an insert updates user.rules must leave a complete
+        old or complete new file."""
         self.assert_ok("--force", "enable")
         self.assert_ok("allow", "80", "comment", "nginx")
         for i in range(1, 4):
@@ -126,7 +138,9 @@ class ConcurrencyE2E(E2ETestCase):
                 F2B_COMMENT,
             )
 
-        for i, delay in enumerate([0.05 * (n + 1) for n in range(8)]):
+        killed = []
+        for i in range(8):
+            rules, staged = self._rules_file(), self._staged_files()
             p = self._spawn_ufw(
                 "insert",
                 "1",
@@ -138,16 +152,26 @@ class ConcurrencyE2E(E2ETestCase):
                 "comment",
                 F2B_COMMENT,
             )
-            time.sleep(delay)
+            # The update is over in a moment, so don't guess when it happens:
+            # kill ufw as soon as user.rules changes or, every other time, as
+            # soon as its replacement shows up
+            while p.poll() is None and self._rules_file() == rules:
+                if i % 2 and self._staged_files() != staged:
+                    break
             p.kill()
-            p.wait()
+            p.communicate()
+            killed.append(p.returncode == -signal.SIGKILL)
 
             data = self.read(self.user_rules)
             self.assertTrue(
                 data.startswith("*filter") and data.endswith("COMMIT\n"),
-                "user.rules torn after SIGKILL at %.2fs: size=%d tail=%r"
-                % (delay, len(data), data[-40:]),
+                "user.rules torn after SIGKILL %d: size=%d tail=%r"
+                % (i + 1, len(data), data[-40:]),
             )
+
+        # both kinds of kills must have hit, or this didn't test anything
+        self.assertIn(True, killed[::2])
+        self.assertNotEqual(self._staged_files(), [])
 
         # ufw agrees: no truncation warning, file still usable
         out = self.assert_ok("status")
