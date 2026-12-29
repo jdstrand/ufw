@@ -956,9 +956,10 @@ def require_e2e_env():
 def flushes_whole_firewall(reason):
     """Decorator marking an e2e test that flushes the ENTIRE firewall -- not just
     ufw's chains (e.g. via ufw-init flush-all or MANAGE_BUILTINS=yes) -- so it
-    clobbers any other host rules. Skipped when UFW_E2E_SKIP_FLUSH=1, which CI
-    sets so the runner's pre-existing firewall (Docker's rules etc.) survives.
-    A disposable VM leaves it unset to run the full suite."""
+    clobbers any other host rules. Skipped when UFW_E2E_SKIP_FLUSH=1, for a host
+    whose pre-existing firewall (Docker's rules etc.) has to survive. Leave it
+    unset in a disposable VM or a network namespace of its own (what CI does) to
+    run the full suite."""
     return unittest.skipIf(
         os.environ.get("UFW_E2E_SKIP_FLUSH") == "1",
         "UFW_E2E_SKIP_FLUSH set: " + reason,
