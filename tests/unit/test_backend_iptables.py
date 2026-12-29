@@ -1282,52 +1282,26 @@ class RulesFileIOTestCase(BackendIptablesTestBase):
         with open(f, "w") as fd:
             fd.write(re.sub(r"IPV6=\w+", "IPV6=%s" % (value), content))
 
-    def test__read_rules_truncated_v6_flagged_when_ipv6_off(self):
-        """Test _read_rules() - user6.rules is scanned even with IPv6 off
-        (update_logging()/update_app_rule() rewrite it regardless)"""
-        import io
-        import sys
-
+    def test_rules6_left_alone_when_ipv6_off(self):
+        """Test start_firewall() - user6.rules is neither read nor written with
+        IPv6 off, so what is in there doesn't matter: here a rule, a byte that
+        isn't text and no COMMIT"""
         self._set_ipv6("no")
         f6 = self.backend.files["rules6"]
-        with open(f6) as fd:
-            content = fd.read()
-        with open(f6, "w") as fd:
-            fd.write(content[: content.index("COMMIT")])
+        content = b"*filter\n### tuple ### allow tcp 22 ::/0 any ::/0 in\n\xe9"
+        with open(f6, "wb") as fd:
+            fd.write(content)
 
-        old_stderr = sys.stderr
-        sys.stderr = io.StringIO()
-        try:
-            backend = ufw.backend_iptables.UFWBackendIptables(True)
-            err = sys.stderr.getvalue()
-        finally:
-            sys.stderr = old_stderr
-
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            backend = ufw.backend_iptables.UFWBackendIptables(False)
+            backend.files["init"] = "true"
+            backend.start_firewall()
         self.assertFalse(backend.use_ipv6())
-        self.assertEqual(backend.rules_files_truncated, set([f6]))
-        self.assertTrue(
-            "looks truncated" in err, "Could not find 'looks truncated' in:\n%s" % err
-        )
-        # ... and the flagged file is still refused
-        tests.unit.support.check_for_exception(
-            self, ufw.common.UFWError, backend._write_rules, True
-        )
-
-    def test__read_rules_unreadable_v6_when_ipv6_off(self):
-        """Test _read_rules() - unreadable user6.rules errors with IPv6 off
-        (its completeness cannot be verified)"""
-        self._set_ipv6("no")
-        f6 = self.backend.files["rules6"]
-        os.chmod(f6, 0)
-        try:
-            tests.unit.support.check_for_exception(
-                self,
-                ufw.common.UFWError,
-                ufw.backend_iptables.UFWBackendIptables,
-                True,
-            )
-        finally:
-            os.chmod(f6, 0o640)
+        self.assertNotIn("truncated", err.getvalue())
+        self.assertEqual(backend.rules6, [])
+        with open(f6, "rb") as fd:
+            self.assertEqual(fd.read(), content)
 
     def test__write_rules_failures(self):
         """Test _write_rules() - open/logging/close failures raise"""

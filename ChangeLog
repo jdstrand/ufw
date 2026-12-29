@@ -73,6 +73,10 @@ ufw (0.37.0) UNRELEASED; urgency=medium
     - src/backend_iptables.py: warn when a rules file looks truncated
       (missing COMMIT line) and refuse to rewrite it, since that would
       permanently discard the rules lost by the truncation
+    - src/backend_iptables.py: leave user6.rules alone when IPv6 is
+      disabled. ufw doesn't read it then, so 'enable', 'reload', 'logging'
+      and 'app update' removed all of its rules. They are now used again
+      once IPv6 is enabled
     - src/backend_iptables.py: an interrupted 'ufw reset' can no
       longer leave a rules file truncated or missing (reset has
       always replaced files outright); reset now also works when a

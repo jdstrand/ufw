@@ -899,35 +899,17 @@ class UFWBackendIptables(ufw.backend.UFWBackend):
             orig.close()
 
             if not complete:
-                self._flag_truncated(f)
-
-        # user6.rules is parsed only when IPv6 is enabled, but
-        # update_logging() and update_app_rule() rewrite it regardless, so
-        # its completeness matters regardless
-        if self.files["rules6"] not in rfns:
-            f = self.files["rules6"]
-            try:
-                orig = ufw.util.open_file_read(f)
-            except Exception:
-                err_msg = tr("Couldn't open '%s' for reading") % (f)
-                raise UFWError(err_msg)
-            complete = False
-            for line in orig:
-                if line.strip() == "COMMIT":
-                    complete = True
-            orig.close()
-            if not complete:
-                self._flag_truncated(f)
-
-    def _flag_truncated(self, fn: str) -> None:
-        """Record fn as truncated so _write_rules() refuses to rewrite it"""
-        self.rules_files_truncated.add(fn)
-        warn(tr("'%s' looks truncated (missing COMMIT)") % (fn))
+                self.rules_files_truncated.add(f)
+                warn(tr("'%s' looks truncated (missing COMMIT)") % (f))
 
     def _write_rules(self, v6: bool = False) -> None:
         """Write out new rules to file to user chain file"""
         rules_file = self.files["rules"]
         if v6:
+            # user6.rules is only read when IPv6 is enabled. Otherwise we don't
+            # know its rules and would drop them
+            if not self.use_ipv6():
+                return
             rules_file = self.files["rules6"]
 
         # rewriting a truncated file from the partial in-memory list would
