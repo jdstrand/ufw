@@ -541,12 +541,14 @@ ports=80/tcp
         self.assertEqual(self.backend.defaults["new_input_policy"], "accept")
 
     def test_set_default_write_failure_cleans_up(self):
-        """Test set_default() - a failed write leaves no tempfile behind"""
+        """Test set_default() - a failed write leaves no tempfile behind, nor
+        does Ctrl-C"""
         f = self.backend.files["defaults"]
-        with unittest.mock.patch("ufw.util.write_to_file", side_effect=OSError("boom")):
-            self.assertRaises(
-                OSError, self.backend.set_default, f, "NEW_INPUT_POLICY", "accept"
-            )
+        for exc in (OSError("boom"), SystemExit(), KeyboardInterrupt()):
+            with unittest.mock.patch("ufw.util.write_to_file", side_effect=exc):
+                self.assertRaises(
+                    type(exc), self.backend.set_default, f, "NEW_INPUT_POLICY", "accept"
+                )
         d = os.path.dirname(f)
         leaks = [fn for fn in os.listdir(d) if fn.startswith(".")]
         self.assertEqual(leaks, [])
@@ -952,21 +954,22 @@ class StatusAndPolicyTestCase(BackendIptablesTestBase):
 
     def test_set_default_policy_write_failure_cleans_up(self):
         """Test set_default_policy() - a failed after_rules rewrite leaves
-        no tempfile behind"""
+        no tempfile behind, nor does Ctrl-C"""
         self.backend.dryrun = False
         real_write = ufw.util.write_to_file
 
-        # only the after_rules files contain COMMIT; set_default()'s writes
-        # to the defaults file pass through untouched
-        def fake_write(fd, out):
-            if "COMMIT" in out:
-                raise OSError("boom")
-            real_write(fd, out)
+        for exc in (OSError("boom"), SystemExit(), KeyboardInterrupt()):
+            # only the after_rules files contain COMMIT; set_default()'s
+            # writes to the defaults file pass through untouched
+            def fake_write(fd, out, exc=exc):
+                if "COMMIT" in out:
+                    raise exc
+                real_write(fd, out)
 
-        with unittest.mock.patch("ufw.util.write_to_file", side_effect=fake_write):
-            self.assertRaises(
-                OSError, self.backend.set_default_policy, "deny", "incoming"
-            )
+            with unittest.mock.patch("ufw.util.write_to_file", side_effect=fake_write):
+                self.assertRaises(
+                    type(exc), self.backend.set_default_policy, "deny", "incoming"
+                )
         for f in [self.backend.files["after_rules"], self.backend.files["defaults"]]:
             d = os.path.dirname(f)
             leaks = [fn for fn in os.listdir(d) if fn.startswith(".")]
@@ -1316,8 +1319,20 @@ class RulesFileIOTestCase(BackendIptablesTestBase):
         )
         self.backend.defaults["loglevel"] = "low"
 
-        with unittest.mock.patch("ufw.util.write_to_file", side_effect=OSError("boom")):
-            self.assertRaises(OSError, self.backend._write_rules, False)
+        for exc in (OSError("boom"), SystemExit(), KeyboardInterrupt()):
+            with unittest.mock.patch("ufw.util.write_to_file", side_effect=exc):
+                self.assertRaises(type(exc), self.backend._write_rules, False)
+
+        # ufw exits when it is enabled and can't use iptables
+        self.backend.defaults["enabled"] = "yes"
+        self.backend.do_checks = True
+        self.backend.caps = None
+        self.backend.iptables = "false"
+        err = io.StringIO()
+        with unittest.mock.patch("os.getuid", return_value=0):
+            with contextlib.redirect_stderr(err):
+                self.assertRaises(SystemExit, self.backend._write_rules, False)
+        self.assertIn("ERROR: initcaps", err.getvalue())
 
         # the failures above discarded their staging tempfile
         d = os.path.dirname(self.backend.files["rules"])
@@ -2000,8 +2015,11 @@ class ResetTestCase(BackendIptablesTestBase):
         with open(f, "w") as fd:
             fd.write("pre-reset content\n")
 
-        with unittest.mock.patch("shutil.copymode", side_effect=OSError("boom")):
-            self.assertRaises(OSError, self.backend.reset)
+        for exc in (OSError("boom"), SystemExit(), KeyboardInterrupt()):
+            ext = type(exc).__name__  # each reset needs its own backups
+            with unittest.mock.patch("time.strftime", return_value=ext):
+                with unittest.mock.patch("shutil.copymode", side_effect=exc):
+                    self.assertRaises(type(exc), self.backend.reset)
         d = os.path.dirname(f)
         leaks = [fn for fn in os.listdir(d) if fn.startswith(".")]
         self.assertEqual(leaks, [])
@@ -2014,6 +2032,23 @@ class ResetTestCase(BackendIptablesTestBase):
                 )
         with open(f) as fd:
             self.assertEqual(fd.read(), "pre-reset content\n")
+
+    def test_reset_no_space(self):
+        """Test reset() - a rules file isn't replaced when only a part of the
+        pristine one could be written"""
+        f = self.backend.files["before6_rules"]
+        with open(f, "a") as fd:
+            fd.write("# pre-reset content\n")
+        with open(f) as fd:
+            before = fd.read()
+        self.assertGreater(len(before), 4096)
+
+        with tests.unit.support.max_file_size(4096):
+            self.assertRaises(OSError, self.backend.reset)
+        with open(f) as fd:
+            self.assertEqual(fd.read(), before)
+        leaks = [fn for fn in os.listdir(os.path.dirname(f)) if fn.startswith(".")]
+        self.assertEqual(leaks, [])
 
     def test_reset_mount_point_files(self):
         """Test reset() - rules files that are mount points (eg, bind-mounted

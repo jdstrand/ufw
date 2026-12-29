@@ -283,8 +283,8 @@ def open_files(fn: str) -> Dict[str, Any]:
 
 
 def write_to_file(fd: int, out: str) -> None:
-    """Write to the file descriptor and error out of 0 bytes written. Intended
-    to be used with open_files() and close_files()."""
+    """Write all of out to the file descriptor or error out. Intended to be
+    used with open_files() and close_files()."""
     if out == "":
         return
 
@@ -296,9 +296,14 @@ def write_to_file(fd: int, out: str) -> None:
         msg_output.write(out)
         return
 
-    rc = os.write(fd, bytes(out, "ascii"))
-    if rc <= 0:  # pragma: no cover
-        raise OSError(errno.EIO, "Could not write to file descriptor")
+    # write(2) can write less than it was given (eg, when the disk is nearly
+    # full), so go on with the rest: that either works or gives the error
+    data = bytes(out, "ascii")
+    while data:
+        rc = os.write(fd, data)
+        if rc <= 0:  # pragma: no cover
+            raise OSError(errno.EIO, "Could not write to file descriptor")
+        data = data[rc:]
 
 
 def _copy_in_place(src: str, dst: str) -> None:
@@ -332,8 +337,9 @@ def fsync_rename(tmp: int, tmpname: str, dst: str, in_place: bool = False) -> No
     The exception is a dst that is a mount point (eg, a single file bind
     mounted into a container): rename(2) fails with EBUSY since the inode
     cannot be replaced, so dst is rewritten in place instead, with a
-    warning. That update is not atomic, so on failure dst may be left
-    truncated. With in_place=True the caller has determined that itself:
+    warning. That update is not atomic, so when it fails partway, dst is
+    left truncated and the tempfile is kept, since it is then the only
+    complete copy. With in_place=True the caller has determined that itself:
     the rename is not attempted and the tempfile may be anywhere."""
     try:
         try:
@@ -351,12 +357,23 @@ def fsync_rename(tmp: int, tmpname: str, dst: str, in_place: bool = False) -> No
                 )
                 in_place = True
         if in_place:
-            _copy_in_place(tmpname, dst)
-    except Exception:
-        os.unlink(tmpname)
+            # when dst can't be written, find out before truncating it
+            os.close(os.open(dst, os.O_WRONLY))
+    except (Exception, SystemExit, KeyboardInterrupt):
+        # Ctrl-C can also arrive when the rename is already done
+        if os.path.exists(tmpname):
+            os.unlink(tmpname)
         raise
 
     if in_place:
+        try:
+            _copy_in_place(tmpname, dst)
+        except (Exception, SystemExit, KeyboardInterrupt):
+            warn(
+                tr("'%(name)s' may be truncated: its complete content is in '%(tmp)s'")
+                % ({"name": dst, "tmp": tmpname})
+            )
+            raise
         # dst kept its inode and directory entry: nothing to make durable
         os.unlink(tmpname)
         return
@@ -401,17 +418,19 @@ def close_files(fns: Dict[str, Any], update: bool = True) -> None:
         return
 
     try:
-        # mkstemp() created the tempfile with our euid/egid, so ownership
-        # only needs adjusting when replacing a file owned by someone else.
-        # Ownership first: chown(2) clears setuid/setgid, and copystat
-        # (mode and, best effort, xattrs -- never ownership) must win
+        # The tempfile has our euid and our egid (or the directory's group if
+        # that is setgid), so ownership only needs adjusting when the original
+        # has something else. Ownership first: chown(2) clears setuid/setgid,
+        # and copystat (mode and, best effort, xattrs -- never ownership) must
+        # win
         st = os.stat(fns["origname"])
-        if (st.st_uid, st.st_gid) != (os.geteuid(), os.getegid()):
+        tmp_st = os.fstat(fns["tmp"])
+        if (st.st_uid, st.st_gid) != (tmp_st.st_uid, tmp_st.st_gid):
             os.fchown(fns["tmp"], st.st_uid, st.st_gid)
         shutil.copystat(fns["origname"], fns["tmpname"])
         # the content is new, so undo copystat's mtime carry-over
         os.utime(fns["tmpname"])
-    except Exception:
+    except (Exception, SystemExit, KeyboardInterrupt):
         os.close(fns["tmp"])
         os.unlink(fns["tmpname"])
         raise

@@ -53,17 +53,22 @@ ufw (0.37.0) UNRELEASED; urgency=medium
     drive ufw, e.g. fail2ban adding/removing rules (LP: #2126805):
     - src/util.py: update rules and configuration files atomically
       (stage in the target directory, fsync, rename; symlinks are
-      followed, mtime is refreshed), so a crash or SIGKILL mid-update
-      cannot leave an empty or truncated file. This affects rewrites
-      of user[6].rules, after[6].rules, ufw.conf and /etc/default/ufw
-      since the inode is replaced, which breaks hard links
+      followed, owner, group and mode are kept, mtime is refreshed), so
+      a crash or SIGKILL mid-update cannot leave an empty or truncated
+      file. This affects rewrites of user[6].rules, after[6].rules,
+      ufw.conf and /etc/default/ufw since the inode is replaced, which
+      breaks hard links
     - src/util.py: rewrite the file in place like before, with a
       warning since it isn't atomic, when it cannot be replaced: the
       file is a mount point (eg, a single file bind mounted into a
       container) or its directory cannot take the staging file (eg, it
-      is read-only)
+      is read-only). When that fails partway, the file is truncated, so
+      keep the staging tempfile and tell where it is
     - src/util.py, src/backend.py, src/backend_iptables.py: discard the
-      staging tempfile when an update fails partway
+      staging tempfile when an update fails partway or is interrupted
+    - src/util.py: write everything or error out. A short write (eg, when
+      the disk is nearly full) was taken as success, which could cut off
+      the end of a file
     - src/main.py: take the lock before reading state so a rule change
       cannot rewrite the rules files from a stale snapshot, silently
       dropping another process's rules from disk and, via the reload on
