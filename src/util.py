@@ -1167,3 +1167,26 @@ def release_lock(lock: Optional[IO[Any]]) -> None:
         # If the lock is already closed, ignore the exception. This should
         # never happen but let's guard against it in case something changes
         pass
+
+
+def get_firewall_backend(config_dir):
+    """Read FIREWALL_BACKEND from the ufw defaults file.
+
+    Returns 'iptables' (the default) or 'nftables'.
+    """
+    import os
+    import re
+
+    defaults_file = os.path.join(config_dir, "default/ufw")
+    backend = "iptables"
+    try:
+        with open(defaults_file) as f:
+            pat = re.compile(r'^FIREWALL_BACKEND="?(\w+)"?')
+            for line in f:
+                m = pat.match(line.strip())
+                if m:
+                    backend = m.group(1).lower()
+                    break
+    except OSError:
+        pass
+    return backend

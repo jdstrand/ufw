@@ -74,24 +74,6 @@ class UFWBackend(metaclass=abc.ABCMeta):
 
         self.profiles = ufw.applications.get_profiles(self.files["apps"])
 
-        self.iptables = os.path.join(ufw.common.iptables_dir, "iptables")
-        self.iptables_restore = os.path.join(
-            ufw.common.iptables_dir, "iptables-restore"
-        )
-        self.ip6tables = os.path.join(ufw.common.iptables_dir, "ip6tables")
-        self.ip6tables_restore = os.path.join(
-            ufw.common.iptables_dir, "ip6tables-restore"
-        )
-
-        try:
-            self.iptables_version = ufw.util.get_iptables_version(self.iptables)
-        except OSError:  # pragma: no coverage
-            err_msg = tr("Couldn't determine iptables version")
-            raise UFWError(err_msg)
-
-        # Initialize via initcaps only when we need it (LP: #1044361)
-        self.caps = None
-
     def initcaps(self) -> None:
         """Initialize the capabilities database. This needs to be called
         before accessing the database."""

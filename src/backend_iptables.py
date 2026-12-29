@@ -66,6 +66,24 @@ class UFWBackendIptables(ufw.backend.UFWBackend):
             self, "iptables", dryrun, files, rootdir=rootdir, datadir=datadir
         )
 
+        self.iptables = os.path.join(ufw.common.iptables_dir, "iptables")
+        self.iptables_restore = os.path.join(
+            ufw.common.iptables_dir, "iptables-restore"
+        )
+        self.ip6tables = os.path.join(ufw.common.iptables_dir, "ip6tables")
+        self.ip6tables_restore = os.path.join(
+            ufw.common.iptables_dir, "ip6tables-restore"
+        )
+
+        try:
+            self.iptables_version = ufw.util.get_iptables_version(self.iptables)
+        except OSError:  # pragma: no coverage
+            err_msg = _("Couldn't determine iptables version")
+            raise UFWError(err_msg)
+
+        # Initialize via initcaps only when we need it (LP: #1044361)
+        self.caps = None
+
         self.chains = {"before": [], "user": [], "after": [], "misc": []}
         for ver in ["4", "6"]:
             chain_prefix = "ufw"

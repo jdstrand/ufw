@@ -1,0 +1,50 @@
+#
+# after.nft
+#
+# Rules that should be run after the ufw command line added rules. Custom
+# rules should be added to one of these chains:
+#   ufw-after-input
+#   ufw-after-output
+#   ufw-after-forward
+#
+# This file uses nftables syntax. The inet family handles both IPv4 and IPv6.
+#
+
+# Don't delete these required lines, otherwise there will be errors
+table inet ufw {
+    chain ufw-after-input {
+    }
+    chain ufw-after-output {
+    }
+    chain ufw-after-forward {
+    }
+}
+# End required lines
+
+table inet ufw {
+    chain ufw-after-input {
+        # don't log noisy services by default
+        # (return early so the default policy logging doesn't fire for these)
+        udp dport 137 return
+        udp dport 138 return
+        tcp dport 139 return
+        tcp dport 445 return
+
+        # DHCPv4 client/server noise
+        udp dport 67 return
+        udp dport 68 return
+
+        # DHCPv6 client/server noise
+        udp dport 546 return
+        udp dport 547 return
+
+        # don't log noisy broadcast / multicast
+        fib daddr type { broadcast, multicast } return
+    }
+
+    chain ufw-after-output {
+    }
+
+    chain ufw-after-forward {
+    }
+}
