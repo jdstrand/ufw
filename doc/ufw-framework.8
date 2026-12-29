@@ -56,7 +56,10 @@ will execute these scripts. ufw\-init will exit with error if either of these
 scripts exit with error. ufw\-init supports the following arguments:
 .TP
 start:
-loads the firewall
+loads the firewall, unless it is already loaded. If the last start failed, the
+firewall is stopped first, which includes calling before.init and after.init
+with stop, and then all of it is loaded again. Errors from that stop are
+ignored
 .TP
 stop:
 unloads the firewall
@@ -89,6 +92,9 @@ chains are flushed. In addition to flushing the \fBufw\fR specific chains, it
 keeps the primary chains in the same order with respect to any other
 user\-defined chains that may have been added. This allows for \fBufw\fR to
 interoperate with other software that may manage their own firewall rules.
+While the firewall is loading there is also an empty chain named
+ufw\-incomplete. If not everything could be loaded, it stays there until the
+next start or stop.
 .PP
 To ensure your firewall is loading on boot, you must integrate this script
 into the boot process. Consult your distribution's documentation for the proper

@@ -18,6 +18,8 @@
 import unittest
 import unittest.mock
 import os
+import shutil
+import tempfile
 
 from io import StringIO
 from typing import Optional
@@ -633,6 +635,150 @@ class DeleteRuleAndActionsTestCase(FrontendTestBase):
         )
 
 
+class StartStopFailureTestCase(FrontendTestBase):
+    """enable, reload and default when ufw-init fails (LP: #2170467). This has a
+    script in place of ufw-init. tests/e2e/test_start_failure.py uses the real
+    one, with what makes it fail."""
+
+    def setUp(self):
+        super().setUp()
+        self.tmpdir = tempfile.mkdtemp(prefix="ufw-unit-")
+        self.addCleanup(tests.unit.support.recursive_rm, self.tmpdir)
+
+        self.ui = self._init_ui(dryrun=False)
+        backend = self.ui.backend
+        # don't look at or change the firewall of the host
+        backend.iptables = "true"
+        backend.ip6tables = "true"
+        # ... or the files that other tests use
+        for name, path in list(backend.files.items()):
+            if os.path.isfile(path):
+                backend.files[name] = shutil.copy(path, self.tmpdir)
+        self.conf = backend.files["conf"]
+        self.calls = os.path.join(self.tmpdir, "calls")
+        self._ufw_init()
+
+    def _ufw_init(self, *failing, then=":"):
+        """Use a ufw-init that exits with error when called with one of these,
+        after running the shell command in then"""
+        path = os.path.join(self.tmpdir, "ufw-init")
+        with open(path, "w") as f:
+            f.write('#!/bin/sh\necho "$1" >> "%s"\n' % self.calls)
+            for arg in failing:
+                f.write('if [ "$1" = "%s" ]; then\n' % arg)
+                f.write('%s\necho "%s failed"\nexit 1\nfi\n' % (then, arg))
+        os.chmod(path, 0o755)
+        self.ui.backend.files["init"] = path
+
+    def _read(self, path):
+        with open(path) as f:
+            return f.read()
+
+    def _set_enabled(self, enabled):
+        self.ui.backend.set_default(self.conf, "ENABLED", enabled)
+
+    def _do_action(self, action):
+        """Perform the action, giving its exit code, what it reported as error
+        and what ufw-init was called with"""
+        open(self.calls, "w").close()
+        code = 0
+        with unittest.mock.patch("sys.stderr", new_callable=StringIO) as stderr:
+            try:
+                self.ui.do_action(action, "", "")
+            except SystemExit as e:
+                code = e.code
+        return code, stderr.getvalue(), self._read(self.calls).split()
+
+    def test_failures(self):
+        """Test do_action() - start and stop failures"""
+        restart = ["force-stop", "start"]
+        # (action, ENABLED, what fails) -> (exit code, ENABLED, error, calls)
+        expected = {
+            ("enable", "no", ()): (0, "yes", None, ["start"]),
+            ("enable", "yes", ()): (0, "yes", None, ["start"]),
+            # only put back what was changed
+            ("enable", "no", ("start",)): (1, "no", "start", ["start"]),
+            ("enable", "yes", ("start",)): (1, "yes", "start", ["start"]),
+            # nothing is running
+            ("reload", "no", ()): (0, "no", None, []),
+            ("reload", "no", ("force-stop", "start")): (0, "no", None, []),
+            ("default-deny-incoming", "no", ()): (0, "no", None, []),
+            ("default-deny-incoming", "no", ("start",)): (0, "no", None, []),
+        }
+        for action in ("reload", "default-deny-incoming"):
+            expected.update(
+                {
+                    (action, "yes", ()): (0, "yes", None, restart),
+                    (action, "yes", ("start",)): (1, "yes", "start", restart),
+                    # still started
+                    (action, "yes", ("force-stop",)): (
+                        1,
+                        "yes",
+                        "force-stop",
+                        restart,
+                    ),
+                    (action, "yes", ("force-stop", "start")): (
+                        1,
+                        "yes",
+                        "start",
+                        restart,
+                    ),
+                }
+            )
+
+        for (action, before, failing), (code, after, error, calls) in expected.items():
+            with self.subTest(action=action, enabled=before, failing=failing):
+                self._ufw_init()
+                self._set_enabled(before)
+                self._ufw_init(*failing)
+
+                res = self._do_action(action)
+                self.assertEqual((code, calls), (res[0], res[2]))
+                if error is None:
+                    self.assertEqual("", res[1])
+                else:
+                    self.assertEqual(
+                        "ERROR: problem running ufw-init\n%s failed\n\n" % error,
+                        res[1],
+                    )
+                self.assertEqual(after == "yes", self.ui.backend.is_enabled())
+                self.assertIn("\nENABLED=%s\n" % after, self._read(self.conf))
+
+    def test_failure_after_ufw_init(self):
+        """Test do_action() - start fails on writing the rules files"""
+        os.unlink(self.ui.backend.files["rules"])
+        for action, before in (("enable", "no"), ("enable", "yes"), ("reload", "yes")):
+            with self.subTest(action=action, enabled=before):
+                self._set_enabled(before)
+                code, err, _ = self._do_action(action)
+                self.assertEqual(1, code)
+                self.assertEqual("ERROR: Could not load logging rules\n", err)
+                self.assertIn("\nENABLED=%s\n" % before, self._read(self.conf))
+
+    def test_enable_failure_not_reverted(self):
+        """Test do_action() - enable fails and ENABLED can't be put back"""
+        self._set_enabled("no")
+        self._ufw_init("start", then="mv '%s' '%s.moved'" % (self.conf, self.conf))
+        code, err, _ = self._do_action("enable")
+        self.assertEqual(1, code)
+        self.assertEqual("ERROR: '%s' is not writable\n" % self.conf, err)
+
+    def test_reload_sets_enabled_first(self):
+        """Test do_action() - reload sets ENABLED to what ufw-init accepts"""
+        for enabled in ("yes", "YES", "Yes"):
+            with self.subTest(enabled=enabled):
+                self._set_enabled(enabled)
+                res = self._do_action("reload")
+                self.assertEqual((0, "", ["force-stop", "start"]), res)
+                self.assertIn("\nENABLED=yes\n", self._read(self.conf))
+
+        # when it can't, the firewall is not stopped
+        os.unlink(self.conf)
+        code, err, calls = self._do_action("reload")
+        self.assertEqual((1, []), (code, calls))
+        self.assertEqual("ERROR: '%s' is not writable\n" % self.conf, err)
+
+
 class ApplicationAndShowTestCase(FrontendTestBase):
     """Application-command internals, show helpers and reset()"""
 
@@ -782,6 +928,7 @@ def test_main():  # used by runner.py
         FrontendTestCase,
         SetRuleErrorPathsTestCase,
         DeleteRuleAndActionsTestCase,
+        StartStopFailureTestCase,
         ApplicationAndShowTestCase,
     )
 

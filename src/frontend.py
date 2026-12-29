@@ -251,19 +251,19 @@ class UFWFrontend:
         if enabled:
             try:
                 self.backend.start_firewall()
-            except UFWError as e:  # pragma: no cover
-                if changed:
-                    error_str = e.value
+            except UFWError as e:
+                error_str = e.value
 
-            if error_str != "":  # pragma: no cover
+            if error_str != "":
                 # Revert config files when toggling enable/disable and
                 # firewall failed to start
-                try:
-                    self.backend.set_default(
-                        self.backend.files["conf"], "ENABLED", "no"
-                    )
-                except UFWError as e:
-                    error(e.value)
+                if changed:
+                    try:
+                        self.backend.set_default(
+                            self.backend.files["conf"], "ENABLED", "no"
+                        )
+                    except UFWError as e:
+                        error(e.value)
 
                 # Report the error
                 error(error_str)
@@ -279,15 +279,31 @@ class UFWFrontend:
 
         return res
 
+    def _restart_firewall(self) -> None:
+        """Stops and starts the running firewall. ENABLED is left alone so that
+        when the firewall does not start, it is still tried on the next boot.
+        """
+        error_str = ""
+        try:
+            self.backend.stop_firewall()
+        except UFWError as e:
+            # The rules can be unloaded by now, so go on with the start instead
+            # of leaving the host without a firewall
+            error_str = e.value
+
+        self.backend.start_firewall()
+
+        if error_str != "":
+            raise UFWError(error_str)
+
     def set_default_policy(self, policy: str, direction: str) -> str:
         """Sets default policy of firewall"""
         res = ""
         try:
             res = self.backend.set_default_policy(policy, direction)
             if self.backend.is_enabled():
-                self.backend.stop_firewall()
-                self.backend.start_firewall()
-        except UFWError as e:  # pragma: no cover
+                self._restart_firewall()
+        except UFWError as e:
             error(e.value)
 
         return res
@@ -715,8 +731,14 @@ class UFWFrontend:
             res = self.set_enabled(False)
         elif action == "reload":
             if self.backend.is_enabled():
-                self.set_enabled(False)
-                self.set_enabled(True)
+                try:
+                    # is_enabled() ignores case, ufw-init needs 'yes' to start
+                    self.backend.set_default(
+                        self.backend.files["conf"], "ENABLED", "yes"
+                    )
+                    self._restart_firewall()
+                except UFWError as e:
+                    error(e.value)
                 res = tr("Firewall reloaded")
             else:
                 res = tr("Firewall not enabled (skipping reload)")
