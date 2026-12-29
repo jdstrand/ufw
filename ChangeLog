@@ -57,6 +57,11 @@ ufw (0.37.0) UNRELEASED; urgency=medium
     - 'ufw reload' and 'ufw default' start the firewall when stopping it
       gave an error (eg, from before.init), instead of leaving the host
       without one
+  * src/ufw-init-functions: set up the primary chains again when they are
+    gone (LP: #2171087). When something else replaced the rules during a
+    start (eg, netfilter-persistent on boot), the builtin chains no longer
+    jumped to them, not even after 'ufw reload', and the host could not be
+    reached
   * tests: cover what only the archived shell tests for root checked: the
     exact 'ufw status' reports (tests/functional/test_status.py), IPv6
     rate limiting, interface names ending in '+', the interface lookup of

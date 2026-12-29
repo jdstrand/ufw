@@ -16,13 +16,14 @@
 #
 # What 'ufw enable', 'ufw reload' and 'ufw-init start' do when the firewall
 # does not start or stop as it should, against the REAL iptables backend
-# (LP: #2170467).
+# (LP: #2170467, LP: #2171087).
 #
 # Each test breaks one thing and then takes the same steps with IPv6 enabled
 # and disabled: from a firewall that is off, on and running, and on but not
 # running (eg, it failed on boot), with the thing still broken and once it is
-# repaired. The name of a step is what was run up to there. After each step,
-# these must hold:
+# repaired. Some only break a boot and then try each way to start the firewall.
+# The name of a step is what was run up to there. After each step, these must
+# hold:
 #
 # - the exit code is 0 only when all of the firewall is loaded
 # - ENABLED only changes when 'ufw enable' succeeds
@@ -288,6 +289,31 @@ class StartFailureE2E(E2ETestCase):
         self._step("reload when off", RELOAD, 0, "no", (NONE, NONE))
         self._repair()
 
+    def _check_failed_boot(self, text, action):
+        """Check each way to start the firewall after a boot that failed.
+
+        The boot fails because action is done before the rules that have this
+        text are loaded. After that, enable, reload, and disable followed by
+        enable must each load all of the firewall.
+        """
+        for ipv6, name, v4, v6 in (
+            ("yes", "iptables-restore", SOME, ALL),
+            ("no", "iptables-restore", SOME, ALL),
+            ("yes", "ip6tables-restore", ALL, SOME),
+        ):
+            self._start_healthy(ipv6)
+            for disable, cmd in ((False, ENABLE), (False, RELOAD), (True, ENABLE)):
+                self._restore_kernel(self.unloaded)
+                self._set_enabled("yes")
+                self._before_loading(text, action, name)
+                self._step("%s, boot" % name, START, 1, "yes", (v4, v6))
+                self._repair()
+                step = "%s, boot, repair, " % name
+                if disable:
+                    self.assertEqual(0, self.ufw("disable").rc)
+                    step += "disable, "
+                self._step(step + cmd[-1], cmd, 0, "yes", (ALL, ALL))
+
     # -- the tests ---------------------------------------------------------
     def test_nothing_broken(self):
         for ipv6 in ("yes", "no"):
@@ -363,6 +389,17 @@ class StartFailureE2E(E2ETestCase):
                 v4=SOME,
                 v6=v6,
             )
+
+    # Without the primary chains, the rest is loaded but nothing jumps to it
+
+    def test_primary_chains_fail(self):
+        self._check_failed_boot("# primary", "exit 1")
+
+    def test_rules_are_replaced(self):
+        # what another program does when it loads its own rules
+        self._check_failed_boot(
+            "-skip-to-policy-input -", "printf '*filter\\nCOMMIT\\n' | $real"
+        )
 
     # All of the rules are loaded with these, but it is still an error
 
