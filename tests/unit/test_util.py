@@ -699,18 +699,8 @@ class UtilTestCase(unittest.TestCase):
         fns = ufw.util.open_files(tmp)
         ufw.util.close_files(fns)
 
-        self.tmpdir = tempfile.mkdtemp()
-        tmp = os.path.join(self.tmpdir, "foo")
-        f = open(tmp, "w")
-        f.close()
-
         fns = ufw.util.open_files(tmp)
         ufw.util.close_files(fns, update=False)
-
-        self.tmpdir = tempfile.mkdtemp()
-        tmp = os.path.join(self.tmpdir, "foo")
-        f = open(tmp, "w")
-        f.close()
 
         fns = ufw.util.open_files(tmp)
         os.unlink(fns["origname"])
@@ -718,8 +708,6 @@ class UtilTestCase(unittest.TestCase):
             self, OSError, ufw.util.close_files, fns, True
         )
 
-        self.tmpdir = tempfile.mkdtemp()
-        tmp = os.path.join(self.tmpdir, "foo")
         f = open(tmp, "w")
         f.close()
 
