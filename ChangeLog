@@ -74,6 +74,13 @@ ufw (0.37.0) UNRELEASED; urgency=medium
     start (eg, netfilter-persistent on boot), the builtin chains no longer
     jumped to them, not even after 'ufw reload', and the host could not be
     reached
+  * src/backend_iptables.py, src/util.py, src/ufw-init-functions: wait for
+    the xtables lock instead of failing when another program has it
+    (LP: #1911637). With legacy iptables, ufw could fail when something else
+    (eg, Docker) used iptables at the same time. That could leave a rule in
+    'ufw status' that is not loaded or, on boot, the host without a firewall
+  * README.md, tests/check-requirements: require iptables 1.8 or later (was
+    1.4). Versions before 1.4.20 do not have -w and do not work anymore
   * tests: cover what only the archived shell tests for root checked: the
     exact 'ufw status' reports (tests/functional/test_status.py), IPv6
     rate limiting, interface names ending in '+', the interface lookup of

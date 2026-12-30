@@ -528,7 +528,7 @@ class StartFailureE2E(E2ETestCase):
                 self._failed_boot(self._bad_rule, "user.rules")
                 self._bad_command(
                     "iptables",
-                    'if [ "$*" = "-X ufw-user-input" ]; then kill -9 $PPID; exit 1; fi\n'
+                    'if [ "$*" = "-w -X ufw-user-input" ]; then kill -9 $PPID; exit 1; fi\n'
                     'exec %s "$@"' % shutil.which("iptables"),
                 )
                 self._step("boot, stop", STOP, -9, "yes", (NONE, ALL))
@@ -571,7 +571,7 @@ class StartFailureE2E(E2ETestCase):
             self._start_healthy(ipv6)
             self._bad_command(
                 "iptables",
-                '[ "$*" = "-P FORWARD ACCEPT" ] && exit 1\nexec %s "$@"'
+                '[ "$*" = "-w -P FORWARD ACCEPT" ] && exit 1\nexec %s "$@"'
                 % shutil.which("iptables"),
             )
             self._step("restart", RESTART, 1, "yes", (ALL, ALL))

@@ -463,7 +463,9 @@ accept what `ufw` generates and that the boot path (`ufw-init`), chain skeleton,
 reset, and default policy behave correctly against a live firewall, and what
 `ufw enable` and `ufw reload` do when it doesn't start. It also runs
 `tests/check-requirements` and, when the kernel has the `recent` match for
-`ip6tables`, checks IPv6 rate limiting (skipped otherwise).
+`ip6tables`, checks IPv6 rate limiting (skipped otherwise). The test that `ufw`
+waits for the xtables lock always uses `iptables-legacy`, since `iptables-nft`
+doesn't have this lock (skipped if it isn't available).
 
 Because it modifies the running firewall, it is NOT part of `make test` and is
 gated behind `UFW_E2E=1` and root. Run it only in a disposable VM:
