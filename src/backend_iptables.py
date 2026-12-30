@@ -208,7 +208,7 @@ class UFWBackendIptables(ufw.backend.UFWBackend):
         # Initialize the capabilities database
         self.initcaps()
 
-        args = ["-n", "-v", "-x", "-L"]
+        args = ["-w", "-n", "-v", "-x", "-L"]
         items = []
         items6 = []
 
@@ -302,7 +302,9 @@ class UFWBackendIptables(ufw.backend.UFWBackend):
         err_msg = tr("problem running")
         for direction in ["input", "output", "forward"]:
             # Is the firewall loaded at all?
-            (rc, out) = cmd([self.iptables, "-L", "ufw-user-%s" % (direction), "-n"])
+            (rc, out) = cmd(
+                [self.iptables, "-w", "-L", "ufw-user-%s" % (direction), "-n"]
+            )
             if rc == 1:
                 return tr("Status: inactive")
             elif rc != 0:
@@ -310,7 +312,7 @@ class UFWBackendIptables(ufw.backend.UFWBackend):
 
             if self.use_ipv6():
                 (rc, _) = cmd(
-                    [self.ip6tables, "-L", "ufw6-user-%s" % (direction), "-n"]
+                    [self.ip6tables, "-w", "-L", "ufw6-user-%s" % (direction), "-n"]
                 )
                 if rc != 0:
                     raise UFWError(err_msg + " ip6tables")
@@ -610,7 +612,7 @@ class UFWBackendIptables(ufw.backend.UFWBackend):
                 elif not v6 and self.caps is not None and not self.caps["limit"]["4"]:
                     continue
 
-            (rc, _) = cmd([exe, "-n", "-L", prefix + "-user-" + chain])
+            (rc, _) = cmd([exe, "-w", "-n", "-L", prefix + "-user-" + chain])
             if rc != 0:
                 debug("_need_reload: forcing reload")
                 return True
@@ -626,7 +628,7 @@ class UFWBackendIptables(ufw.backend.UFWBackend):
             exe = self.ip6tables
 
         for chain, target in [("limit", "REJECT"), ("limit-accept", "ACCEPT")]:
-            (rc, out) = cmd([exe, "-S", prefix + "-user-" + chain])
+            (rc, out) = cmd([exe, "-w", "-S", prefix + "-user-" + chain])
             if rc != 0 or " -j " + target not in str(out):
                 debug("_limit_chains_loaded: no %s in %s" % (target, chain))
                 return False
@@ -651,14 +653,14 @@ class UFWBackendIptables(ufw.backend.UFWBackend):
 
             # then restore the system rules
             (rc, _) = cmd_pipe(
-                ["cat", self.files["rules"]], [self.iptables_restore, "-n"]
+                ["cat", self.files["rules"]], [self.iptables_restore, "-w", "-n"]
             )
             if rc != 0:
                 raise UFWError(err_msg + " iptables")
 
             if self.use_ipv6():
                 (rc, _) = cmd_pipe(
-                    ["cat", self.files["rules6"]], [self.ip6tables_restore, "-n"]
+                    ["cat", self.files["rules6"]], [self.ip6tables_restore, "-w", "-n"]
                 )
                 if rc != 0:
                     raise UFWError(err_msg + " ip6tables")
@@ -1357,7 +1359,7 @@ class UFWBackendIptables(ufw.backend.UFWBackend):
 
                 # Is the firewall running?
                 err_msg = tr("Could not update running firewall")
-                (rc, out) = cmd([exe, "-L", chain, "-n"])
+                (rc, out) = cmd([exe, "-w", "-L", chain, "-n"])
                 if rc != 0:
                     raise UFWError(err_msg)
 
@@ -1366,7 +1368,7 @@ class UFWBackendIptables(ufw.backend.UFWBackend):
                 for s in self._get_lists_from_formatted(
                     rule_str, chain_prefix, chain_suffix
                 ):
-                    (rc, out) = cmd([exe] + s)
+                    (rc, out) = cmd([exe, "-w"] + s)
                     if rc != 0:
                         msg(str(out), sys.stderr)
                         raise UFWError(err_msg)
@@ -1374,7 +1376,7 @@ class UFWBackendIptables(ufw.backend.UFWBackend):
                     # delete any lingering RETURN rules (needed for upgrades)
                     if flag == "-A" and pat_log.search(" ".join(s)):
                         c = pat_log.sub(r"\2", " ".join(s))
-                        (rc, out) = cmd([exe, "-D", c, "-j", "RETURN"])
+                        (rc, out) = cmd([exe, "-w", "-D", c, "-j", "RETURN"])
                         if rc != 0:
                             debug("FAILOK: -D %s -j RETURN" % (c))
 
@@ -1409,7 +1411,7 @@ class UFWBackendIptables(ufw.backend.UFWBackend):
         exe = self.iptables
         if chain.startswith("ufw6"):
             exe = self.ip6tables
-        (rc, _) = cmd([exe] + args)
+        (rc, _) = cmd([exe, "-w"] + args)
         if rc != 0:
             err_msg = tr("Could not perform '%s'" % (args))
             if fail_ok:

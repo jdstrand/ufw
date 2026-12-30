@@ -29,6 +29,7 @@ import ufw.applications
 import os
 import re
 import shutil
+import tempfile
 import time
 
 from io import StringIO
@@ -1809,9 +1810,9 @@ class SetRuleBranchesTestCase(BackendIptablesTestBase):
 
         def fake_cmd(args):
             seen.append(args)
-            if args[1] != "-S":
+            if args[2] != "-S":
                 return real_cmd(args)
-            chain = args[2]
+            chain = args[3]
             out = "-N %s\n" % chain
             if chain in loaded:
                 target = "ACCEPT" if chain.endswith("-accept") else "REJECT"
@@ -1841,7 +1842,7 @@ class SetRuleBranchesTestCase(BackendIptablesTestBase):
                         "v6=%s loaded=%s" % (v6, loaded),
                     )
                 exe = self.backend.ip6tables if v6 else self.backend.iptables
-                self.assertEqual([exe, "-S", limit], seen[0])
+                self.assertEqual([exe, "-w", "-S", limit], seen[0])
 
         # the chain is not there at all
         with unittest.mock.patch.object(
@@ -2172,6 +2173,95 @@ class ResetTestCase(BackendIptablesTestBase):
         self.assertTrue("Backing up" in res, res)
 
 
+class XtablesLockTestCase(BackendIptablesTestBase):
+    """All iptables commands need -w, to wait for the xtables lock. Otherwise
+    they fail when another program has it (LP: #1911637)"""
+
+    EXES = {"iptables", "ip6tables", "iptables-restore", "ip6tables-restore"}
+
+    def test_backend(self):
+        """Test the iptables commands of the backend"""
+        seen = []
+
+        def log(func):
+            def wrapper(*args):
+                seen.append(args[-1])  # the second command of cmd_pipe()
+                return func(*args)
+
+            return wrapper
+
+        cmd = log(ufw.util.cmd)
+        cmd_pipe = log(ufw.util.cmd_pipe)
+        self.backend.dryrun = False
+        self.backend.defaults["enabled"] = "yes"
+        self.backend.defaults["ipv6"] = "yes"
+        with unittest.mock.patch.object(ufw.util, "cmd", cmd):
+            for exe in (self.backend.iptables, self.backend.ip6tables):
+                ufw.util.get_netfilter_capabilities(exe, do_checks=False)
+
+        with unittest.mock.patch.object(
+            ufw.backend_iptables, "cmd", cmd
+        ), unittest.mock.patch.object(ufw.backend_iptables, "cmd_pipe", cmd_pipe):
+            for rules_type in ("raw", "builtins"):
+                self.backend.get_running_raw(rules_type)
+            self.backend.get_status()
+            for action, port in (("allow", "22"), ("limit", "23")):
+                for v6 in (False, True):
+                    pr = ufw.frontend.parse_command(["ufw", action, "log", port])
+                    pr.data["rule"].set_v6(v6)
+                    self.backend.set_rule(pr.data["rule"])
+            self.backend._reload_user_rules()
+
+        self.assertEqual(self.EXES, {os.path.basename(x[0]) for x in seen})
+        self.assertEqual([], [x for x in seen if x[1] != "-w"])
+
+    def test_ufw_init(self):
+        """Test the iptables commands of ufw-init"""
+        tmpdir = tempfile.mkdtemp(prefix="ufw-unit-")
+        self.addCleanup(tests.unit.support.recursive_rm, tmpdir)
+        log = os.path.join(tmpdir, "log")
+        for name in self.EXES:
+            path = os.path.join(tmpdir, name)
+            with open(path, "w") as f:
+                f.write('#!/bin/sh\necho "%s $*" >> "%s"\n' % (name, log))
+                if name.endswith("-restore"):
+                    f.write("while read -r line; do :; done\n")
+                else:
+                    # there are no ufw chains, so start has to load everything
+                    f.write('case "$*" in *"-L ufw"*) exit 1 ;; esac\n')
+            os.chmod(path, 0o755)
+
+        # Only have these in PATH, since this also flushes the firewall
+        init = os.path.join(ufw.common.state_dir, "ufw-init")
+        with open(init + "-functions") as f:
+            contents = re.sub("(?m)^PATH=.*", 'PATH="%s"' % tmpdir, f.read())
+        with open(init + "-functions", "w") as f:
+            f.write(contents)
+
+        self.backend.dryrun = False
+        self.backend.set_default(self.backend.files["conf"], "ENABLED", "yes")
+        defaults = self.backend.files["defaults"]
+        for policy, ipv6 in (("ACCEPT", "yes"), ("REJECT", "yes"), ("DROP", "no")):
+            for chain in ("INPUT", "OUTPUT", "FORWARD"):
+                self.backend.set_default(
+                    defaults, "DEFAULT_%s_POLICY" % chain, '"%s"' % policy
+                )
+            self.backend.set_default(defaults, "IPV6", ipv6)
+            for action, expected in (
+                ("start", 0),
+                ("status", 3),
+                ("stop", 0),
+                ("flush-all", 0),
+            ):
+                (rc, out) = ufw.util.cmd([init, action])
+                self.assertEqual(expected, rc, "%s: %s" % (action, out))
+
+        with open(log) as f:
+            seen = [x.split() for x in f]
+        self.assertEqual(self.EXES, {x[0] for x in seen})
+        self.assertEqual([], [x for x in seen if x[1] != "-w"])
+
+
 def test_main():  # used by runner.py
     tests.unit.support.run_unittest(
         BackendIptablesTestCase,
@@ -2181,6 +2271,7 @@ def test_main():  # used by runner.py
         LifecycleTestCase,
         SetRuleBranchesTestCase,
         ResetTestCase,
+        XtablesLockTestCase,
     )
 
 

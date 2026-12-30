@@ -930,7 +930,7 @@ def get_netfilter_capabilities(
     must be root."""
 
     def test_cap(exe: str, chain: str, rule: List[str]) -> bool:
-        args = [exe, "-A", chain]
+        args = [exe, "-w", "-A", chain]
         (rc, _) = cmd(args + rule)
         if rc == 0:
             return True
@@ -955,7 +955,7 @@ def get_netfilter_capabilities(
     chain += mktemp(prefix="", dir="")
 
     # First install a test chain
-    (rc, out) = cmd([exe, "-N", chain])
+    (rc, out) = cmd([exe, "-w", "-N", chain])
     if rc != 0:
         raise OSError(errno.ENOENT, out)  # pragma: no cover
 
@@ -989,8 +989,8 @@ def get_netfilter_capabilities(
         caps.append("recent-update")
 
     # Cleanup
-    cmd([exe, "-F", chain])
-    (rc, out) = cmd([exe, "-X", chain])
+    cmd([exe, "-w", "-F", chain])
+    (rc, out) = cmd([exe, "-w", "-X", chain])
     if rc != 0:
         raise OSError(errno.ENOENT, out)  # pragma: no cover
 

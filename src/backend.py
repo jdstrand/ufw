@@ -74,6 +74,8 @@ class UFWBackend(metaclass=abc.ABCMeta):
 
         self.profiles = ufw.applications.get_profiles(self.files["apps"])
 
+        # Use -w with these to wait for the xtables lock, otherwise they fail
+        # when another program has it
         self.iptables = os.path.join(ufw.common.iptables_dir, "iptables")
         self.iptables_restore = os.path.join(
             ufw.common.iptables_dir, "iptables-restore"

@@ -33,6 +33,17 @@ done
 RULES_PATH="${DATA_DIR}#CONFIG_PREFIX#/ufw"
 USER_PATH="${DATA_DIR}#CONFIG_PREFIX#/ufw"
 
+# Wait for the xtables lock. Without -w, iptables fails right away when
+# another program has it. The restore commands need their own -w, since the
+# name of a function can't have a '-'.
+iptables() {
+    command iptables -w "$@"
+}
+
+ip6tables() {
+    command ip6tables -w "$@"
+}
+
 flush_builtins() {
     error=""
     execs="iptables"
@@ -164,7 +175,7 @@ ufw_start() {
 ":OUTPUT DROP [0:0]\n"\
 "-A INPUT -i lo -j ACCEPT\n"\
 "-A OUTPUT -o lo -j ACCEPT\n"\
-"COMMIT\n" | ip6tables-restore || error="yes"
+"COMMIT\n" | ip6tables-restore -w || error="yes"
 
                 if [ "$error" = "yes" ]; then
                     out="${out}\nProblem loading ipv6 (skipping)"
@@ -232,24 +243,24 @@ ufw_start() {
 "-A FORWARD -j ufw${type}-after-logging-forward\n"\
 "-A FORWARD -j ufw${type}-reject-forward\n"\
 "-A FORWARD -j ufw${type}-track-forward\n"\
-"COMMIT\n" | $exe-restore -n || error="yes"
+"COMMIT\n" | $exe-restore -w -n || error="yes"
             fi
 
             # add reject policy
             if [ "$DEFAULT_INPUT_POLICY" = "REJECT" ]; then
                 printf "*filter\n"\
 "-A ufw${type}-reject-input -j REJECT\n"\
-"COMMIT\n" | $exe-restore -n || error="yes"
+"COMMIT\n" | $exe-restore -w -n || error="yes"
             fi
             if [ "$DEFAULT_OUTPUT_POLICY" = "REJECT" ]; then
                 printf "*filter\n"\
 "-A ufw${type}-reject-output -j REJECT\n"\
-"COMMIT\n" | $exe-restore -n || error="yes"
+"COMMIT\n" | $exe-restore -w -n || error="yes"
             fi
             if [ "$DEFAULT_FORWARD_POLICY" = "REJECT" ]; then
                 printf "*filter\n"\
 "-A ufw${type}-reject-forward -j REJECT\n"\
-"COMMIT\n" | $exe-restore -n || error="yes"
+"COMMIT\n" | $exe-restore -w -n || error="yes"
             fi
 
             # add tracking policy
@@ -257,21 +268,21 @@ ufw_start() {
                 printf "*filter\n"\
 "-A ufw${type}-track-input -p tcp -m conntrack --ctstate NEW -j ACCEPT\n"\
 "-A ufw${type}-track-input -p udp -m conntrack --ctstate NEW -j ACCEPT\n"\
-"COMMIT\n" | $exe-restore -n || error="yes"
+"COMMIT\n" | $exe-restore -w -n || error="yes"
             fi
 
             if [ "$DEFAULT_OUTPUT_POLICY" = "ACCEPT" ]; then
                 printf "*filter\n"\
 "-A ufw${type}-track-output -p tcp -m conntrack --ctstate NEW -j ACCEPT\n"\
 "-A ufw${type}-track-output -p udp -m conntrack --ctstate NEW -j ACCEPT\n"\
-"COMMIT\n" | $exe-restore -n || error="yes"
+"COMMIT\n" | $exe-restore -w -n || error="yes"
             fi
 
             if [ "$DEFAULT_FORWARD_POLICY" = "ACCEPT" ]; then
                 printf "*filter\n"\
 "-A ufw${type}-track-forward -p tcp -m conntrack --ctstate NEW -j ACCEPT\n"\
 "-A ufw${type}-track-forward -p udp -m conntrack --ctstate NEW -j ACCEPT\n"\
-"COMMIT\n" | $exe-restore -n || error="yes"
+"COMMIT\n" | $exe-restore -w -n || error="yes"
             fi
 
             # now setup the secondary 'logging-deny' chains
@@ -279,7 +290,7 @@ ufw_start() {
                 printf "*filter\n"\
 ":ufw${type}-logging-deny - [0:0]\n"\
 ":ufw${type}-logging-allow - [0:0]\n"\
-"COMMIT\n" | $exe-restore -n || error="yes"
+"COMMIT\n" | $exe-restore -w -n || error="yes"
             fi
 
             # now setup the secondary 'skip to policy' chains
@@ -291,7 +302,7 @@ ufw_start() {
 "-A ufw${type}-skip-to-policy-input -j %s\n"\
 "-A ufw${type}-skip-to-policy-output -j %s\n"\
 "-A ufw${type}-skip-to-policy-forward -j %s\n"\
-"COMMIT\n" $DEFAULT_INPUT_POLICY $DEFAULT_OUTPUT_POLICY $DEFAULT_FORWARD_POLICY | $exe-restore -n || error="yes"
+"COMMIT\n" $DEFAULT_INPUT_POLICY $DEFAULT_OUTPUT_POLICY $DEFAULT_FORWARD_POLICY | $exe-restore -w -n || error="yes"
             fi
 
             # now ip[6]tables-restore before*.rules. This resets the following
@@ -303,7 +314,7 @@ ufw_start() {
             # and sets the following:
             #   ufw-not-local
             if [ -s "$BEFORE_RULES" ]; then
-                if ! $exe-restore -n < "$BEFORE_RULES" ; then
+                if ! $exe-restore -w -n < "$BEFORE_RULES" ; then
                     out="${out}\nProblem running '$BEFORE_RULES'"
                     error="yes"
                 fi
@@ -318,7 +329,7 @@ ufw_start() {
             #   ufw-after-output
             #   ufw-after-forward
             if [ -s "$AFTER_RULES" ]; then
-                if ! $exe-restore -n < "$AFTER_RULES" ; then
+                if ! $exe-restore -w -n < "$AFTER_RULES" ; then
                     out="${out}\nProblem running '$AFTER_RULES'"
                     error="yes"
                 fi
@@ -340,7 +351,7 @@ ufw_start() {
 ":ufw${type}-user-logging-forward - [0:0]\n"\
 ":ufw${type}-user-limit - [0:0]\n"\
 ":ufw${type}-user-limit-accept - [0:0]\n"\
-"COMMIT\n" | $exe-restore -n || error="yes"
+"COMMIT\n" | $exe-restore -w -n || error="yes"
                 fi
 
                 # now ip[6]tables-restore user*.rules. This resets the following
@@ -358,7 +369,7 @@ ufw_start() {
                 #   ufw-after-forward
                 #   ufw-user-limit
                 #   ufw-user-limit-accept
-                if ! $exe-restore -n < "$USER_RULES" ; then
+                if ! $exe-restore -w -n < "$USER_RULES" ; then
                     out="${out}\nProblem running '$USER_RULES'"
                     error="yes"
                 fi
@@ -368,7 +379,7 @@ ufw_start() {
 "-A ufw${type}-before-input -j ufw${type}-user-input\n"\
 "-A ufw${type}-before-output -j ufw${type}-user-output\n"\
 "-A ufw${type}-before-forward -j ufw${type}-user-forward\n"\
-"COMMIT\n" | $exe-restore -n || error="yes"
+"COMMIT\n" | $exe-restore -w -n || error="yes"
             else
                 out="${out}\nCouldn't find '$USER_RULES'"
                 error="yes"
@@ -398,7 +409,7 @@ ufw_start() {
 ":INPUT %s [0:0]\n"\
 ":FORWARD %s [0:0]\n"\
 ":OUTPUT %s [0:0]\n"\
-"COMMIT\n" $input_pol $forward_pol $output_pol | $exe-restore -n || error="yes"
+"COMMIT\n" $input_pol $forward_pol $output_pol | $exe-restore -w -n || error="yes"
         done
 
         if [ ! -z "$IPT_SYSCTL" ] && [ -s "$IPT_SYSCTL" ]; then

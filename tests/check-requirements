@@ -273,7 +273,7 @@ echo ""
 
 if [ -n "$error" ] || [ -n "$error_runtime" ]; then
     if [ -n "$error" ]; then
-        echo "FAIL: check your kernel and that you have iptables >= 1.4.0"
+        echo "FAIL: check your kernel and that you have iptables >= 1.8.0"
     fi
     if [ -n "$error_runtime" ]; then
         echo "FAIL: check your kernel and iptables for additional runtime support"
