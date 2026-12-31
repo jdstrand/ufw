@@ -497,17 +497,20 @@ $ sudo sh -c "PYTHONPATH=/tmp/ufw/usr/lib/python3/dist-packages /tmp/ufw/usr/sbi
 `ufw` unit tests are in `tests/unit` and are run by `make unittest` (and as
 part of `make test`, which also runs the functional suite).
 
-To run individual unit tests directly:
+To run an individual test script:
 
 ```bash
-$ python3 -m unittest tests.unit.<filename>.<class>.<test>
+$ python3 ./tests/unit/runner.py test_<name>.py
 ```
 
 For example:
 
 ```bash
-$ python3 -m unittest tests.unit.test_backend_iptables.BackendIptablesTestCase.test_get_status
+$ python3 ./tests/unit/runner.py test_util.py
 ```
+
+`python3 -m unittest` only works for some of the tests. The others need the
+files that the runner installs in `tests/unit/tmp`.
 
 ## Development Environment
 
