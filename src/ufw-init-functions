@@ -444,7 +444,8 @@ ufw_stop() {
 
     # If we manage the builtins, just return
     if [ "$MANAGE_BUILTINS" = "yes" ]; then
-        flush_builtins || error="yes"
+        # in a subshell since it resets $error
+        (flush_builtins) || error="yes"
         if [ -x "$RULES_PATH/after.init" ]; then
             "$RULES_PATH/after.init" stop || error="yes"
         fi
@@ -488,26 +489,18 @@ ufw_stop() {
 }
 
 ufw_reload() {
+    ret=0
     if [ "$ENABLED" = "yes" ] || [ "$ENABLED" = "YES" ]; then
-        if [ -x "$RULES_PATH/before.init" ]; then
-            "$RULES_PATH/before.init" stop || return 1
-        fi
-        ufw_stop || return "$?"
-        if [ -x "$RULES_PATH/after.init" ]; then
-            "$RULES_PATH/after.init" stop || return 1
-        fi
-
-        if [ -x "$RULES_PATH/before.init" ]; then
-            "$RULES_PATH/before.init" start || return 1
-        fi
-        ufw_start || return "$?"
-        if [ -x "$RULES_PATH/after.init" ]; then
-            "$RULES_PATH/after.init" start || return 1
-        fi
+        # These also call before.init and after.init. When the stop fails, the
+        # rules can be unloaded by now, so go on with the start instead of
+        # leaving the host without a firewall.
+        ufw_stop || ret="$?"
+        error=""
+        ufw_start || ret="$?"
     else
         echo "Skipping $1 (not enabled)"
     fi
-    return 0
+    return "$ret"
 }
 
 ufw_status() {
