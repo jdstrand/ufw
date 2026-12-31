@@ -170,19 +170,30 @@ class ForceReloadE2E(E2ETestCase):
             "IPV6=no: force-reload changed the v6 lockdown (LP: #251355)",
         )
 
+    def test_not_enabled(self):
+        for cmd in ("restart", "force-reload"):
+            self.assertEqual(
+                "Skip reloading firewall: ufw (not enabled)\n",
+                self.assert_init_ok(cmd),
+            )
+
 
 class HooksE2E(E2ETestCase):
     """before.init and after.init must get each stop and start once, in order,
     whatever is used to stop and start the firewall. 'ufw-init restart' called
     them twice, so hooks that only work once left the host without a firewall."""
 
+    def _write_hook(self, name, script):
+        path = os.path.join(self.etc, "ufw", name)
+        with open(path, "w") as f:
+            f.write("#!/bin/sh\n%s\n" % script)
+        os.chmod(path, 0o755)
+        return path
+
     def _check_calls(self):
         log = os.path.join(self.etc, "calls")
         for name in ("before.init", "after.init"):
-            path = os.path.join(self.etc, "ufw", name)
-            with open(path, "w") as f:
-                f.write('#!/bin/sh\necho "%s $1" >> "%s"\n' % (name, log))
-            os.chmod(path, 0o755)
+            self._write_hook(name, 'echo "%s $1" >> "%s"' % (name, log))
 
         start = ["before.init start", "after.init start"]
         stop = ["before.init stop", "after.init stop"]
@@ -210,6 +221,29 @@ class HooksE2E(E2ETestCase):
     def test_hooks_called_once_manage_builtins(self):
         self.set_default("MANAGE_BUILTINS", "yes")
         self._check_calls()
+
+    def _check_stop_errors(self):
+        """A stop must say which hook gave an error"""
+        expected = "".join(
+            "'%s stop' exited with error\n"
+            % self._write_hook(name, '[ "$1" != "stop" ]')
+            for name in ("before.init", "after.init")
+        )
+        self.assert_ok("--force", "enable")
+        for cmd in ("restart", "stop"):
+            r = self.ufw_init(cmd)
+            self.assertEqual((1, expected), (r.rc, r.out), cmd)
+        r = self.ufw("reload")
+        self.assertEqual(1, r.rc, r.out)
+        self.assertIn("ERROR: problem running ufw-init\n" + expected, r.out)
+
+    def test_stop_errors(self):
+        self._check_stop_errors()
+
+    @flushes_whole_firewall("MANAGE_BUILTINS=yes flushes everything")
+    def test_stop_errors_manage_builtins(self):
+        self.set_default("MANAGE_BUILTINS", "yes")
+        self._check_stop_errors()
 
 
 class Ipv6DisabledE2E(E2ETestCase):

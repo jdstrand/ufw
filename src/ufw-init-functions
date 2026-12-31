@@ -438,7 +438,7 @@ ufw_stop() {
     if [ -x "$RULES_PATH/before.init" ]; then
         if ! "$RULES_PATH/before.init" stop ; then
             error="yes"
-            out="${out}\n'$RULES_PATH/before.init stop' exited with error"
+            echo "'$RULES_PATH/before.init stop' exited with error"
         fi
     fi
 
@@ -447,7 +447,10 @@ ufw_stop() {
         # in a subshell since it resets $error
         (flush_builtins) || error="yes"
         if [ -x "$RULES_PATH/after.init" ]; then
-            "$RULES_PATH/after.init" stop || error="yes"
+            if ! "$RULES_PATH/after.init" stop ; then
+                error="yes"
+                echo "'$RULES_PATH/after.init stop' exited with error"
+            fi
         fi
         if [ "$error" = "yes" ]; then
             return 1
@@ -475,6 +478,7 @@ ufw_stop() {
     if [ -x "$RULES_PATH/after.init" ]; then
         if ! "$RULES_PATH/after.init" stop ; then
             error="yes"
+            echo "'$RULES_PATH/after.init stop' exited with error"
         fi
     fi
 
@@ -498,7 +502,7 @@ ufw_reload() {
         error=""
         ufw_start || ret="$?"
     else
-        echo "Skipping $1 (not enabled)"
+        echo "Skip reloading firewall: ufw (not enabled)"
     fi
     return "$ret"
 }

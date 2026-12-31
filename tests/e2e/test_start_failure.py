@@ -564,6 +564,19 @@ class StartFailureE2E(E2ETestCase):
                 self._bad_hook(name, "stop")
                 self._step("%s, stop" % name, STOP, 1, "yes", (NONE, NONE))
 
+    @flushes_whole_firewall("MANAGE_BUILTINS=yes flushes everything")
+    def test_flush_fails_manage_builtins(self):
+        self.set_default("MANAGE_BUILTINS", "yes")
+        for ipv6 in ("yes", "no"):
+            self._start_healthy(ipv6)
+            self._bad_command(
+                "iptables",
+                '[ "$*" = "-P FORWARD ACCEPT" ] && exit 1\nexec %s "$@"'
+                % shutil.which("iptables"),
+            )
+            self._step("restart", RESTART, 1, "yes", (ALL, ALL))
+            self._step("restart, stop", STOP, 1, "yes", (NONE, NONE))
+
 
 def test_main():
     tests.functional.support.run_e2e(StartFailureE2E)
