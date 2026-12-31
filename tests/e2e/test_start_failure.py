@@ -14,9 +14,9 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #
-# What 'ufw enable', 'ufw reload' and 'ufw-init start' do when the firewall
-# does not start or stop as it should, against the REAL iptables backend
-# (LP: #2170467, LP: #2171087).
+# What 'ufw enable', 'ufw reload', 'ufw-init start' and 'ufw-init restart' do
+# when the firewall does not start or stop as it should, against the REAL
+# iptables backend (LP: #2170467, LP: #2171087).
 #
 # Each test breaks one thing and then takes the same steps with IPv6 enabled
 # and disabled: from a firewall that is off, on and running, and on but not
@@ -27,7 +27,8 @@
 #
 # - the exit code is 0 only when all of the firewall is loaded
 # - ENABLED only changes when 'ufw enable' succeeds
-# - once repaired, the next enable, reload or start loads all of the firewall
+# - once repaired, the next enable, reload, start or restart loads all of the
+#   firewall
 
 import os
 import shutil
@@ -54,6 +55,7 @@ COMMIT
 ENABLE = ("ufw", "--force", "enable")
 RELOAD = ("ufw", "reload")
 START = ("ufw-init", "start")
+RESTART = ("ufw-init", "restart")
 STOP = ("ufw-init", "stop")
 
 
@@ -239,6 +241,10 @@ class StartFailureE2E(E2ETestCase):
 
         enable = 1 if start or write else 0
         restart = 1 if stop or enable else 0
+        init_restart = 1 if stop or start else 0
+        if start == 137:
+            # 'ufw-init start' is in a subshell that gets killed, this isn't
+            init_restart = -9
         started = (v4, v6)
         full = (ALL, ALL)
 
@@ -267,6 +273,12 @@ class StartFailureE2E(E2ETestCase):
         go_back(self.unloaded, enabled)
         self._step("reload, reload, repair, boot", START, 0, "yes", full)
 
+        begin(self.running, "yes")
+        self._step("restart", RESTART, init_restart, "yes", started)
+        self._step("restart, restart", RESTART, init_restart, "yes", started)
+        self._repair()
+        self._step("restart, restart, repair, restart", RESTART, 0, "yes", full)
+
         # on, and booting
         begin(self.unloaded, "yes")
         self._step("boot", START, start, "yes", started)
@@ -283,10 +295,13 @@ class StartFailureE2E(E2ETestCase):
         self._step("enable when not running", ENABLE, enable, "yes", started)
         begin(self.unloaded, "yes")
         self._step("reload when not running", RELOAD, restart, "yes", started)
+        begin(self.unloaded, "yes")
+        self._step("restart when not running", RESTART, init_restart, "yes", started)
 
-        # off: a reload has nothing to do
+        # off: a reload or restart has nothing to do
         begin(self.unloaded, "no")
         self._step("reload when off", RELOAD, 0, "no", (NONE, NONE))
+        self._step("restart when off", RESTART, 0, "no", (NONE, NONE))
         self._repair()
 
     def _check_failed_boot(self, text, action):
@@ -536,6 +551,18 @@ class StartFailureE2E(E2ETestCase):
             self._check_steps(
                 lambda: self._bad_rule("before.rules"), ipv6, start=1, v4=SOME
             )
+
+    @flushes_whole_firewall("MANAGE_BUILTINS=yes flushes everything")
+    def test_init_stop_fails_manage_builtins(self):
+        self.set_default("MANAGE_BUILTINS", "yes")
+        for name in ("before.init", "after.init"):
+            for ipv6 in ("yes", "no"):
+                self._check_steps(
+                    lambda name=name: self._bad_hook(name, "stop"), ipv6, stop=1
+                )
+                self._start_healthy(ipv6)
+                self._bad_hook(name, "stop")
+                self._step("%s, stop" % name, STOP, 1, "yes", (NONE, NONE))
 
 
 def test_main():

@@ -57,6 +57,12 @@ ufw (0.37.0) UNRELEASED; urgency=medium
     - 'ufw reload' and 'ufw default' start the firewall when stopping it
       gave an error (eg, from before.init), instead of leaving the host
       without one
+  * src/ufw-init-functions: 'ufw-init restart' and 'ufw-init force-reload'
+    call before.init and after.init once with stop and once with start (was
+    twice). With a hook that only works once (eg, one that deletes a chain),
+    this left the host without a firewall. They also start the firewall when
+    stopping it gave an error, like 'ufw reload'. With MANAGE_BUILTINS=yes,
+    an error from 'before.init stop' is not lost anymore
   * src/ufw-init-functions: set up the primary chains again when they are
     gone (LP: #2171087). When something else replaced the rules during a
     start (eg, netfilter-persistent on boot), the builtin chains no longer

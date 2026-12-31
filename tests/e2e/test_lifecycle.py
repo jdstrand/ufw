@@ -171,6 +171,47 @@ class ForceReloadE2E(E2ETestCase):
         )
 
 
+class HooksE2E(E2ETestCase):
+    """before.init and after.init must get each stop and start once, in order,
+    whatever is used to stop and start the firewall. 'ufw-init restart' called
+    them twice, so hooks that only work once left the host without a firewall."""
+
+    def _check_calls(self):
+        log = os.path.join(self.etc, "calls")
+        for name in ("before.init", "after.init"):
+            path = os.path.join(self.etc, "ufw", name)
+            with open(path, "w") as f:
+                f.write('#!/bin/sh\necho "%s $1" >> "%s"\n' % (name, log))
+            os.chmod(path, 0o755)
+
+        start = ["before.init start", "after.init start"]
+        stop = ["before.init stop", "after.init stop"]
+        for run, args, expected in (
+            (self.ufw, ("--force", "enable"), start),
+            (self.ufw, ("reload",), stop + start),
+            (self.ufw_init, ("restart",), stop + start),
+            (self.ufw_init, ("force-reload",), stop + start),
+            (self.ufw_init, ("start",), []),  # already started
+            (self.ufw_init, ("stop",), stop),
+            (self.ufw_init, ("start",), start),
+            (self.ufw, ("disable",), stop),
+            (self.ufw_init, ("restart",), []),  # not enabled
+        ):
+            with open(log, "w"):
+                pass
+            r = run(*args)
+            self.assertEqual(0, r.rc, r.out)
+            self.assertEqual(expected, self.read(log).splitlines(), args)
+
+    def test_hooks_called_once(self):
+        self._check_calls()
+
+    @flushes_whole_firewall("MANAGE_BUILTINS=yes flushes everything")
+    def test_hooks_called_once_manage_builtins(self):
+        self.set_default("MANAGE_BUILTINS", "yes")
+        self._check_calls()
+
+
 class Ipv6DisabledE2E(E2ETestCase):
     """user6.rules isn't loaded with IPV6=no. A damaged one must not keep the
     firewall from starting, now or on the next boot (LP: #2126805), and a good
@@ -238,5 +279,10 @@ class ResetE2E(E2ETestCase):
 
 def test_main():
     tests.functional.support.run_e2e(
-        InitEquivalenceE2E, InitChurnE2E, ForceReloadE2E, Ipv6DisabledE2E, ResetE2E
+        InitEquivalenceE2E,
+        InitChurnE2E,
+        ForceReloadE2E,
+        HooksE2E,
+        Ipv6DisabledE2E,
+        ResetE2E,
     )
