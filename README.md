@@ -327,7 +327,7 @@ terminology):
   IPv6) for service discovery (INPUT)
 - ACCEPT UPnP (239.255.255.250 for IPv4 and ff02::f for IPv6) for service
   discovery (INPUT)
-- ACCEPT ping replies from IPv6 link-local (ffe8::/10) addresses (INPUT)
+- ACCEPT ping replies for IPv6
 - ACCEPT DHCP client traffic (INPUT)
 - Log all blocked packets not matching the default policy with rate limiting
 
@@ -372,9 +372,9 @@ $ sudo ufw enable
 ```
 
 Note that with `IPV6=no`, enabling or reloading ufw replaces the IPv6
-firewall with a deny-all policy that accepts only loopback traffic -- any
-IPv6 rules added outside of ufw are removed. See `man ufw-framework` for
-details.
+filter table with a deny-all policy that accepts only loopback traffic -- any
+rules added to this table outside of ufw are removed. See `man ufw-framework`
+for details.
 
 
 ## Application Integration

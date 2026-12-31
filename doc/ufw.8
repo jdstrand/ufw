@@ -511,7 +511,7 @@ following:
 .TP
 - ACCEPT icmpv6 packets for stateless autoconfiguration (INPUT)
 .TP
-- ACCEPT ping replies from IPv6 link-local (ffe8::/10) addresses (INPUT)
+- ACCEPT ping replies for IPv6
 .TP
 - ACCEPT DHCP client traffic (INPUT)
 .TP
@@ -546,8 +546,8 @@ added outside of the ufw framework. See README for details.
 IPV6 is allowed by default. To change this behavior to only accept IPv6 traffic
 on the loopback interface, set IPV6 to 'no' in #CONFIG_PREFIX#/default/ufw and
 reload \fBufw\fR. Note that when IPV6 is set to 'no', enabling or reloading
-\fBufw\fR replaces the IPv6 firewall, removing any IPv6 rules added outside
-of the ufw framework (see the \fBufw\-framework\fR manual page for
+\fBufw\fR replaces the IPv6 filter table, removing any rules added to it
+outside of the ufw framework (see the \fBufw\-framework\fR manual page for
 details). \fBufw\fR keeps its own IPv6 rules and uses them again once IPv6 is
 enabled. Until then, rule changes don't apply to them, which includes deleting
 a rule. When IPv6 is enabled, you may specify rules in the same way
