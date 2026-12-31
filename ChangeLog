@@ -69,6 +69,9 @@ ufw (0.37.0) UNRELEASED; urgency=medium
     (tests/e2e), 'enable' vs 'ufw-init start' and a reload at every
     loglevel, a reload with logged, application and interface rules,
     'app update', the 'show' reports and tests/check-requirements
+  * doc/ufw.8, doc/ufw-framework.8, README.md: with IPV6=no, only the IPv6
+    filter table is replaced. Also correct the path of before.init and
+    after.init and the description of the IPv6 ping reply rule
   * fix rules-file corruption when concurrent or interrupted processes
     drive ufw, e.g. fail2ban adding/removing rules (LP: #2126805):
     - src/util.py: update rules and configuration files atomically

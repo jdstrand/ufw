@@ -49,7 +49,8 @@ additional high level configuration
 .PP
 \fBufw\fR is started on boot with #STATE_PREFIX#/ufw\-init. This script is a
 standard SysV style initscript used by the \fBufw\fR command and should not be
-modified. The #CONFIG_PREFIX#/before.init and #CONFIG_PREFIX#/after.init
+modified. The #CONFIG_PREFIX#/ufw/before.init and
+#CONFIG_PREFIX#/ufw/after.init
 scripts may be used to perform any additional firewall configuration that is
 not yet supported in ufw itself and if they exist and are executable, ufw\-init
 will execute these scripts. ufw\-init will exit with error if either of these
@@ -157,11 +158,10 @@ To adjust this behavior, set IPV6 to 'yes' in #CONFIG_PREFIX#/default/ufw. See
 the \fBufw\fR manual page for details.
 .PP
 When IPV6 is set to 'no' and IPv6 is available in the kernel, enabling or
-reloading the firewall replaces the IPv6 firewall in its entirety to enforce
-the above: any IPv6 rules and chains maintained outside of the \fBufw\fR
+reloading the firewall replaces the IPv6 filter table to enforce the above: any
+IPv6 rules and chains in this table maintained outside of the \fBufw\fR
 framework are removed. Also note that the rules providing the loopback
-exception remain in place after 'ufw disable' (a subsequent enable resets
-them).
+exception remain in place after 'ufw disable'.
 
 .SH EXAMPLES
 .PP
