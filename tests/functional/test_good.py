@@ -1056,7 +1056,7 @@ class GoodTests(RuleCommands, FunctionalTestCase):
 
     def test_logging(self):
         """tests/good/logging"""
-        # loglevels: 'logging' persists LOGLEVEL even under --dry-run
+        # loglevels
         for i in (
             "off",
             "low",
@@ -1069,7 +1069,7 @@ class GoodTests(RuleCommands, FunctionalTestCase):
             "HIGH",
             "FULL",
         ):
-            self.assert_ok("--dry-run", "logging", i)
+            self.assert_ok("logging", i)
             self.assertRegex(self.read(self.ufw_conf), r"(?m)^LOGLEVEL=%s$" % i.lower())
 
         # loglevels ('on'): 'on' -> 'low' when off, else keeps the current level
@@ -1079,7 +1079,7 @@ class GoodTests(RuleCommands, FunctionalTestCase):
             ("medium", "medium"),
             ("on", "medium"),
         ):
-            self.assert_ok("--dry-run", "logging", i)
+            self.assert_ok("logging", i)
             self.assertRegex(self.read(self.ufw_conf), r"(?m)^LOGLEVEL=%s$" % exp)
 
         # log rules

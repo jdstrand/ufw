@@ -360,6 +360,10 @@ class UFWBackend(metaclass=abc.ABCMeta):
             err_msg = tr("'%s' is not writable" % (fn))
             raise UFWError(err_msg)
 
+        if self.dryrun:
+            self.defaults[opt.lower()] = value.lower().strip("\"'")
+            return
+
         fns = ufw.util.open_files(fn)
         fd = fns["tmp"]
 

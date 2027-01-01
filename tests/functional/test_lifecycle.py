@@ -24,6 +24,8 @@
 # structure-init) and that the render oracle doesn't cover (BoilerplateTests pins
 # the dry-run render, not the add/delete cycle).
 
+import os
+
 import tests.functional.support
 from tests.functional.support import FunctionalTestCase
 
@@ -243,5 +245,63 @@ class LifecycleTests(FunctionalTestCase):
             self.assertEqual(0, self.tuple_count(self.user6_rules))
 
 
+class DryRunTests(FunctionalTestCase):
+    """--dry-run must not change any file. enable, disable, reload and logging
+    wrote ufw.conf and reset replaced the rules (LP: #1808727)."""
+
+    class_name = None
+
+    def _files(self):
+        """All files and directories in etc. The inode and mtime also tell when
+        a file is written again with the same content, and the mtime of a
+        directory when a temporary file was in it."""
+        files = {}
+        for d, _, names in os.walk(self.etc):
+            st = os.stat(d)
+            files[d] = (st.st_ino, st.st_mtime_ns, st.st_mode, None)
+            for path in [os.path.join(d, name) for name in names]:
+                st = os.stat(path)
+                with open(path, "rb") as f:
+                    files[path] = (st.st_ino, st.st_mtime_ns, st.st_mode, f.read())
+        return files
+
+    def test_no_file_changes(self):
+        self.enable_ipv6()
+        self.assert_ok("allow", "22")
+        self.assert_ok("allow", "Samba")
+        for enabled in ("yes", "no"):
+            self.set_default("ENABLED", enabled, conf=True)
+            for args in (
+                ("enable",),
+                ("disable",),
+                ("reload",),
+                ("reset",),
+                ("logging", "on"),
+                ("logging", "off"),
+                ("logging", "full"),
+                ("default", "allow"),
+                ("default", "reject", "outgoing"),
+                ("default", "deny", "routed"),
+                ("allow", "80/tcp"),
+                ("insert", "1", "deny", "from", "192.0.2.1"),
+                ("route", "allow", "in", "on", "eth0"),
+                ("delete", "allow", "22"),
+                ("--force", "delete", "1"),
+                ("app", "default", "allow"),
+                ("app", "update", "Samba"),
+                ("app", "update", "--add-new", "Samba"),
+            ):
+                with self.subTest(enabled=enabled, args=args):
+                    before = self._files()
+                    self.assert_ok("--dry-run", *args)
+                    after = self._files()
+                    changed = [
+                        path
+                        for path in sorted(set(before) | set(after))
+                        if before.get(path) != after.get(path)
+                    ]
+                    self.assertEqual([], changed)
+
+
 def test_main():
-    tests.functional.support.run_unittest(LifecycleTests)
+    tests.functional.support.run_unittest(LifecycleTests, DryRunTests)

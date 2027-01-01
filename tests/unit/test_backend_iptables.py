@@ -535,14 +535,21 @@ ports=80/tcp
 
     def test_set_default(self):
         """Test set_default()"""
-        self.backend.set_default(
-            self.backend.files["defaults"], "NEW_INPUT_POLICY", "accept"
-        )
-        self.assertEqual(self.backend.defaults["new_input_policy"], "accept")
+        f = self.backend.files["defaults"]
+        with open(f) as fd:
+            before = fd.read()
+        for dryrun, added in ((True, ""), (False, "NEW_INPUT_POLICY=accept\n")):
+            self.backend.dryrun = dryrun
+            self.backend.defaults.pop("new_input_policy", None)
+            self.backend.set_default(f, "NEW_INPUT_POLICY", "accept")
+            self.assertEqual(self.backend.defaults["new_input_policy"], "accept")
+            with open(f) as fd:
+                self.assertEqual(fd.read(), before + added)
 
     def test_set_default_write_failure_cleans_up(self):
         """Test set_default() - a failed write leaves no tempfile behind, nor
         does Ctrl-C"""
+        self.backend.dryrun = False
         f = self.backend.files["defaults"]
         for exc in (OSError("boom"), SystemExit(), KeyboardInterrupt()):
             with unittest.mock.patch("ufw.util.write_to_file", side_effect=exc):
@@ -860,17 +867,25 @@ ports=80/tcp
             # TODO: verify output
 
     def test_reset(self):
-        """Test reset()"""
-        res = self.backend.reset()
-        print(res)
-
-        # we only have 1 second resolution on the backup, so sleep is needed
-        time.sleep(1)
-
-        self.backend.dryrun = False
-        res = self.backend.reset()
-        print(res)
-        # TODO: verify output
+        """Test reset() - says the same with dryrun, but does nothing"""
+        d = os.path.dirname(self.backend.files["rules"])
+        before = sorted(os.listdir(d))
+        rules = [fn for fn in before if fn.endswith(".rules")]
+        self.assertEqual(6, len(rules), rules)
+        ext = "20990101_000000"
+        backups = [fn + "." + ext for fn in rules]
+        with unittest.mock.patch.object(time, "strftime", return_value=ext):
+            for dryrun, added in ((True, []), (False, backups)):
+                self.backend.dryrun = dryrun
+                res = self.backend.reset()
+                self.assertEqual(
+                    sorted(
+                        "Backing up '%s' to '%s'" % (fn, os.path.join(d, backup))
+                        for fn, backup in zip(rules, backups)
+                    ),
+                    sorted(ln for ln in res.splitlines() if ln.startswith("Backing")),
+                )
+                self.assertEqual(sorted(before + added), sorted(os.listdir(d)))
 
 
 class StatusAndPolicyTestCase(BackendIptablesTestBase):
@@ -1349,6 +1364,17 @@ class RulesFileIOTestCase(BackendIptablesTestBase):
 
         with unittest.mock.patch("ufw.util.close_files", side_effect=fake_close):
             self.assertRaises(OSError, self.backend._write_rules, False)
+
+    def test__write_rules_failure_dryrun(self):
+        """Test _write_rules() - a failure with dryrun gives its own error,
+        though there is no staging tempfile to discard"""
+        self.backend.dryrun = True
+        self.backend.defaults["loglevel"] = "bogus"
+        ufw.util.msg_output = self.msg_output = StringIO()
+        for v6 in (False, True):
+            with self.assertRaises(ufw.common.UFWError) as cm:
+                self.backend._write_rules(v6)
+            self.assertEqual(cm.exception.value, "Invalid log level 'bogus'")
 
     def test__get_lists_from_formatted(self):
         """Test _get_lists_from_formatted() - log prefix kept as one arg"""
@@ -1948,6 +1974,10 @@ class SetRuleBranchesTestCase(BackendIptablesTestBase):
 class ResetTestCase(BackendIptablesTestBase):
     """reset() coherence checks and permission warnings"""
 
+    def setUp(self):
+        super().setUp()
+        self.backend.dryrun = False
+
     def test_reset_missing_share_file(self):
         """Test reset() - missing pristine rules file aborts"""
         share = os.path.join(ufw.common.share_dir, "iptables", "user.rules")
@@ -1971,12 +2001,19 @@ class ResetTestCase(BackendIptablesTestBase):
             )
 
     def test_reset_permission_warnings(self):
-        """Test reset() - world writable/readable rules warn"""
-        os.chmod(self.backend.files["rules"], 0o646)
-        os.chmod(self.backend.files["rules6"], 0o644)
-        res = self.backend.reset()
-        self.assertTrue("is world writable" in res, res)
-        self.assertTrue("is world readable" in res, res)
+        """Test reset() - world writable/readable rules warn, also with dryrun"""
+        rules = self.backend.files["rules"]
+        rules6 = self.backend.files["rules6"]
+        os.chmod(rules, 0o646)
+        os.chmod(rules6, 0o644)
+        out = []
+        with unittest.mock.patch.object(time, "strftime", return_value="20990101"):
+            for dryrun in (True, False):
+                self.backend.dryrun = dryrun
+                out.append(self.backend.reset())
+        self.assertIn("WARN: '%s' is world writable" % rules, out[0])
+        self.assertIn("WARN: '%s' is world readable" % rules6, out[0])
+        self.assertEqual(out[0], out[1])
 
     def test_reset_installs_pristine_files_atomically(self):
         """Test reset() - pristine files staged + renamed in"""

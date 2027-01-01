@@ -924,10 +924,9 @@ class UFWBackendIptables(ufw.backend.UFWBackend):
             err_msg = tr("'%s' is not writable" % (rules_file))
             raise UFWError(err_msg)
 
-        try:
+        fns = None
+        if not self.dryrun:
             fns = ufw.util.open_files(rules_file)
-        except Exception:
-            raise
 
         try:
             # Initialize the capabilities database
@@ -939,7 +938,7 @@ class UFWBackendIptables(ufw.backend.UFWBackend):
                 chain_prefix = "ufw6"
                 rules = self.rules6
 
-            if self.dryrun:
+            if fns is None:
                 fd = sys.stdout.fileno()
             else:
                 fd = fns["tmp"]
@@ -1117,16 +1116,12 @@ class UFWBackendIptables(ufw.backend.UFWBackend):
             ufw.util.write_to_file(fd, "COMMIT\n")
         except (Exception, SystemExit, KeyboardInterrupt):
             # don't leave the staging tempfile behind
-            ufw.util.close_files(fns, False)
+            if fns is not None:
+                ufw.util.close_files(fns, False)
             raise
 
-        try:
-            if self.dryrun:
-                ufw.util.close_files(fns, False)
-            else:
-                ufw.util.close_files(fns)
-        except Exception:
-            raise
+        if fns is not None:
+            ufw.util.close_files(fns)
 
     def set_rule(self, rule: UFWRule, allow_reload: bool = True) -> str:
         """Updates firewall with rule by:
@@ -1680,6 +1675,8 @@ class UFWBackendIptables(ufw.backend.UFWBackend):
             res += tr("Backing up '%(old)s' to '%(new)s'\n") % (
                 {"old": os.path.basename(i), "new": fn}
             )
+            if self.dryrun:
+                continue
             try:
                 os.link(i, fn)
             except OSError as e:
@@ -1692,21 +1689,22 @@ class UFWBackendIptables(ufw.backend.UFWBackend):
         # Copy files into place via stage + fsync + rename, so an
         # interrupted reset cannot leave a truncated rules file
         for i in allfiles:
-            old = "%s.%s" % (i, ext)
-            src = os.path.join(share_dir, "iptables", os.path.basename(i))
-            (tmp, tmpname) = mkstemp(
-                prefix=".%s." % (os.path.basename(i)),
-                dir=os.path.dirname(i),
-            )
-            try:
-                with open(src) as origfd:
-                    ufw.util.write_to_file(tmp, origfd.read())
-                shutil.copymode(old, tmpname)
-            except (Exception, SystemExit, KeyboardInterrupt):
-                os.close(tmp)
-                os.unlink(tmpname)
-                raise
-            ufw.util.fsync_rename(tmp, tmpname, i)
+            if not self.dryrun:
+                old = "%s.%s" % (i, ext)
+                src = os.path.join(share_dir, "iptables", os.path.basename(i))
+                (tmp, tmpname) = mkstemp(
+                    prefix=".%s." % (os.path.basename(i)),
+                    dir=os.path.dirname(i),
+                )
+                try:
+                    with open(src) as origfd:
+                        ufw.util.write_to_file(tmp, origfd.read())
+                    shutil.copymode(old, tmpname)
+                except (Exception, SystemExit, KeyboardInterrupt):
+                    os.close(tmp)
+                    os.unlink(tmpname)
+                    raise
+                ufw.util.fsync_rename(tmp, tmpname, i)
 
             try:
                 statinfo = os.stat(i)
