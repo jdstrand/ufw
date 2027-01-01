@@ -31,6 +31,10 @@ ufw (0.37.0) UNRELEASED; urgency=medium
     blocked what it matched until the firewall was next reloaded. For
     callers of set_rule() that skip the reload (ufw itself does not): the
     rule is left for the reload and '(v6)' is reported once for a delete
+  * src/backend.py, src/backend_iptables.py: don't change any file with
+    --dry-run (LP: #1808727). 'ufw --dry-run reset' replaced the rules with
+    the defaults, enable, disable, reload and logging updated ufw.conf, and
+    changing a rule created a temporary file next to the rules file
   * src/util.py: add deprecated() and DEPRECATIONS, which has what is
     deprecated and the release that removes it. The unit tests fail when
     that release is reached and it is still there

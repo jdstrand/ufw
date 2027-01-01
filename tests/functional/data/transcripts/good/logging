@@ -1,33 +1,162 @@
-## 0: --dry-run logging off (rc=0)
+## 0: logging off (rc=0)
 O Logging disabled
-## 1: --dry-run logging low (rc=0)
+- -A ufw-after-logging-input -j LOG --log-prefix "[UFW BLOCK] " -m limit --limit 3/min --limit-burst 10
+- -A ufw-after-logging-forward -j LOG --log-prefix "[UFW BLOCK] " -m limit --limit 3/min --limit-burst 10
+- -I ufw-logging-deny -m conntrack --ctstate INVALID -j RETURN -m limit --limit 3/min --limit-burst 10
+- -A ufw-logging-deny -j LOG --log-prefix "[UFW BLOCK] " -m limit --limit 3/min --limit-burst 10
+- -A ufw-logging-allow -j LOG --log-prefix "[UFW ALLOW] " -m limit --limit 3/min --limit-burst 10
++ -I ufw-user-logging-input -j RETURN
++ -I ufw-user-logging-output -j RETURN
++ -I ufw-user-logging-forward -j RETURN
+- -A ufw-user-limit -m limit --limit 3/minute -j LOG --log-prefix "[UFW LIMIT BLOCK] "
+## 1: logging low (rc=0)
 O Logging enabled
-## 2: --dry-run logging medium (rc=0)
+- -I ufw-user-logging-input -j RETURN
+- -I ufw-user-logging-output -j RETURN
+- -I ufw-user-logging-forward -j RETURN
++ -A ufw-after-logging-input -j LOG --log-prefix "[UFW BLOCK] " -m limit --limit 3/min --limit-burst 10
++ -A ufw-after-logging-forward -j LOG --log-prefix "[UFW BLOCK] " -m limit --limit 3/min --limit-burst 10
++ -I ufw-logging-deny -m conntrack --ctstate INVALID -j RETURN -m limit --limit 3/min --limit-burst 10
++ -A ufw-logging-deny -j LOG --log-prefix "[UFW BLOCK] " -m limit --limit 3/min --limit-burst 10
++ -A ufw-logging-allow -j LOG --log-prefix "[UFW ALLOW] " -m limit --limit 3/min --limit-burst 10
++ -A ufw-user-limit -m limit --limit 3/minute -j LOG --log-prefix "[UFW LIMIT BLOCK] "
+## 2: logging medium (rc=0)
 O Logging enabled
-## 3: --dry-run logging high (rc=0)
++ -A ufw-after-logging-output -j LOG --log-prefix "[UFW ALLOW] " -m limit --limit 3/min --limit-burst 10
+- -I ufw-logging-deny -m conntrack --ctstate INVALID -j RETURN -m limit --limit 3/min --limit-burst 10
++ -A ufw-logging-deny -m conntrack --ctstate INVALID -j LOG --log-prefix "[UFW AUDIT INVALID] " -m limit --limit 3/min --limit-burst 10
++ -I ufw-before-logging-input -j LOG --log-prefix "[UFW AUDIT] " -m conntrack --ctstate NEW -m limit --limit 3/min --limit-burst 10
++ -I ufw-before-logging-output -j LOG --log-prefix "[UFW AUDIT] " -m conntrack --ctstate NEW -m limit --limit 3/min --limit-burst 10
++ -I ufw-before-logging-forward -j LOG --log-prefix "[UFW AUDIT] " -m conntrack --ctstate NEW -m limit --limit 3/min --limit-burst 10
+## 3: logging high (rc=0)
 O Logging enabled
-## 4: --dry-run logging full (rc=0)
+- -A ufw-after-logging-input -j LOG --log-prefix "[UFW BLOCK] " -m limit --limit 3/min --limit-burst 10
+- -A ufw-after-logging-output -j LOG --log-prefix "[UFW ALLOW] " -m limit --limit 3/min --limit-burst 10
+- -A ufw-after-logging-forward -j LOG --log-prefix "[UFW BLOCK] " -m limit --limit 3/min --limit-burst 10
+- -A ufw-logging-deny -m conntrack --ctstate INVALID -j LOG --log-prefix "[UFW AUDIT INVALID] " -m limit --limit 3/min --limit-burst 10
+- -A ufw-logging-deny -j LOG --log-prefix "[UFW BLOCK] " -m limit --limit 3/min --limit-burst 10
+- -A ufw-logging-allow -j LOG --log-prefix "[UFW ALLOW] " -m limit --limit 3/min --limit-burst 10
+- -I ufw-before-logging-input -j LOG --log-prefix "[UFW AUDIT] " -m conntrack --ctstate NEW -m limit --limit 3/min --limit-burst 10
+- -I ufw-before-logging-output -j LOG --log-prefix "[UFW AUDIT] " -m conntrack --ctstate NEW -m limit --limit 3/min --limit-burst 10
+- -I ufw-before-logging-forward -j LOG --log-prefix "[UFW AUDIT] " -m conntrack --ctstate NEW -m limit --limit 3/min --limit-burst 10
++ -A ufw-after-logging-input -j LOG --log-prefix "[UFW BLOCK] "
++ -A ufw-after-logging-output -j LOG --log-prefix "[UFW ALLOW] "
++ -A ufw-after-logging-forward -j LOG --log-prefix "[UFW BLOCK] "
++ -A ufw-logging-deny -m conntrack --ctstate INVALID -j LOG --log-prefix "[UFW AUDIT INVALID] "
++ -A ufw-logging-deny -j LOG --log-prefix "[UFW BLOCK] "
++ -A ufw-logging-allow -j LOG --log-prefix "[UFW ALLOW] "
++ -I ufw-before-logging-input -j LOG --log-prefix "[UFW AUDIT] " -m limit --limit 3/min --limit-burst 10
++ -I ufw-before-logging-output -j LOG --log-prefix "[UFW AUDIT] " -m limit --limit 3/min --limit-burst 10
++ -I ufw-before-logging-forward -j LOG --log-prefix "[UFW AUDIT] " -m limit --limit 3/min --limit-burst 10
+## 4: logging full (rc=0)
 O Logging enabled
-## 5: --dry-run logging OFF (rc=0)
+- -I ufw-before-logging-input -j LOG --log-prefix "[UFW AUDIT] " -m limit --limit 3/min --limit-burst 10
+- -I ufw-before-logging-output -j LOG --log-prefix "[UFW AUDIT] " -m limit --limit 3/min --limit-burst 10
+- -I ufw-before-logging-forward -j LOG --log-prefix "[UFW AUDIT] " -m limit --limit 3/min --limit-burst 10
++ -I ufw-before-logging-input -j LOG --log-prefix "[UFW AUDIT] "
++ -I ufw-before-logging-output -j LOG --log-prefix "[UFW AUDIT] "
++ -I ufw-before-logging-forward -j LOG --log-prefix "[UFW AUDIT] "
+## 5: logging OFF (rc=0)
 O Logging disabled
-## 6: --dry-run logging LOW (rc=0)
+- -A ufw-after-logging-input -j LOG --log-prefix "[UFW BLOCK] "
+- -A ufw-after-logging-output -j LOG --log-prefix "[UFW ALLOW] "
+- -A ufw-after-logging-forward -j LOG --log-prefix "[UFW BLOCK] "
+- -A ufw-logging-deny -m conntrack --ctstate INVALID -j LOG --log-prefix "[UFW AUDIT INVALID] "
+- -A ufw-logging-deny -j LOG --log-prefix "[UFW BLOCK] "
+- -A ufw-logging-allow -j LOG --log-prefix "[UFW ALLOW] "
+- -I ufw-before-logging-input -j LOG --log-prefix "[UFW AUDIT] "
+- -I ufw-before-logging-output -j LOG --log-prefix "[UFW AUDIT] "
+- -I ufw-before-logging-forward -j LOG --log-prefix "[UFW AUDIT] "
++ -I ufw-user-logging-input -j RETURN
++ -I ufw-user-logging-output -j RETURN
++ -I ufw-user-logging-forward -j RETURN
+- -A ufw-user-limit -m limit --limit 3/minute -j LOG --log-prefix "[UFW LIMIT BLOCK] "
+## 6: logging LOW (rc=0)
 O Logging enabled
-## 7: --dry-run logging MEDIUM (rc=0)
+- -I ufw-user-logging-input -j RETURN
+- -I ufw-user-logging-output -j RETURN
+- -I ufw-user-logging-forward -j RETURN
++ -A ufw-after-logging-input -j LOG --log-prefix "[UFW BLOCK] " -m limit --limit 3/min --limit-burst 10
++ -A ufw-after-logging-forward -j LOG --log-prefix "[UFW BLOCK] " -m limit --limit 3/min --limit-burst 10
++ -I ufw-logging-deny -m conntrack --ctstate INVALID -j RETURN -m limit --limit 3/min --limit-burst 10
++ -A ufw-logging-deny -j LOG --log-prefix "[UFW BLOCK] " -m limit --limit 3/min --limit-burst 10
++ -A ufw-logging-allow -j LOG --log-prefix "[UFW ALLOW] " -m limit --limit 3/min --limit-burst 10
++ -A ufw-user-limit -m limit --limit 3/minute -j LOG --log-prefix "[UFW LIMIT BLOCK] "
+## 7: logging MEDIUM (rc=0)
 O Logging enabled
-## 8: --dry-run logging HIGH (rc=0)
++ -A ufw-after-logging-output -j LOG --log-prefix "[UFW ALLOW] " -m limit --limit 3/min --limit-burst 10
+- -I ufw-logging-deny -m conntrack --ctstate INVALID -j RETURN -m limit --limit 3/min --limit-burst 10
++ -A ufw-logging-deny -m conntrack --ctstate INVALID -j LOG --log-prefix "[UFW AUDIT INVALID] " -m limit --limit 3/min --limit-burst 10
++ -I ufw-before-logging-input -j LOG --log-prefix "[UFW AUDIT] " -m conntrack --ctstate NEW -m limit --limit 3/min --limit-burst 10
++ -I ufw-before-logging-output -j LOG --log-prefix "[UFW AUDIT] " -m conntrack --ctstate NEW -m limit --limit 3/min --limit-burst 10
++ -I ufw-before-logging-forward -j LOG --log-prefix "[UFW AUDIT] " -m conntrack --ctstate NEW -m limit --limit 3/min --limit-burst 10
+## 8: logging HIGH (rc=0)
 O Logging enabled
-## 9: --dry-run logging FULL (rc=0)
+- -A ufw-after-logging-input -j LOG --log-prefix "[UFW BLOCK] " -m limit --limit 3/min --limit-burst 10
+- -A ufw-after-logging-output -j LOG --log-prefix "[UFW ALLOW] " -m limit --limit 3/min --limit-burst 10
+- -A ufw-after-logging-forward -j LOG --log-prefix "[UFW BLOCK] " -m limit --limit 3/min --limit-burst 10
+- -A ufw-logging-deny -m conntrack --ctstate INVALID -j LOG --log-prefix "[UFW AUDIT INVALID] " -m limit --limit 3/min --limit-burst 10
+- -A ufw-logging-deny -j LOG --log-prefix "[UFW BLOCK] " -m limit --limit 3/min --limit-burst 10
+- -A ufw-logging-allow -j LOG --log-prefix "[UFW ALLOW] " -m limit --limit 3/min --limit-burst 10
+- -I ufw-before-logging-input -j LOG --log-prefix "[UFW AUDIT] " -m conntrack --ctstate NEW -m limit --limit 3/min --limit-burst 10
+- -I ufw-before-logging-output -j LOG --log-prefix "[UFW AUDIT] " -m conntrack --ctstate NEW -m limit --limit 3/min --limit-burst 10
+- -I ufw-before-logging-forward -j LOG --log-prefix "[UFW AUDIT] " -m conntrack --ctstate NEW -m limit --limit 3/min --limit-burst 10
++ -A ufw-after-logging-input -j LOG --log-prefix "[UFW BLOCK] "
++ -A ufw-after-logging-output -j LOG --log-prefix "[UFW ALLOW] "
++ -A ufw-after-logging-forward -j LOG --log-prefix "[UFW BLOCK] "
++ -A ufw-logging-deny -m conntrack --ctstate INVALID -j LOG --log-prefix "[UFW AUDIT INVALID] "
++ -A ufw-logging-deny -j LOG --log-prefix "[UFW BLOCK] "
++ -A ufw-logging-allow -j LOG --log-prefix "[UFW ALLOW] "
++ -I ufw-before-logging-input -j LOG --log-prefix "[UFW AUDIT] " -m limit --limit 3/min --limit-burst 10
++ -I ufw-before-logging-output -j LOG --log-prefix "[UFW AUDIT] " -m limit --limit 3/min --limit-burst 10
++ -I ufw-before-logging-forward -j LOG --log-prefix "[UFW AUDIT] " -m limit --limit 3/min --limit-burst 10
+## 9: logging FULL (rc=0)
 O Logging enabled
-## 10: --dry-run logging off (rc=0)
+- -I ufw-before-logging-input -j LOG --log-prefix "[UFW AUDIT] " -m limit --limit 3/min --limit-burst 10
+- -I ufw-before-logging-output -j LOG --log-prefix "[UFW AUDIT] " -m limit --limit 3/min --limit-burst 10
+- -I ufw-before-logging-forward -j LOG --log-prefix "[UFW AUDIT] " -m limit --limit 3/min --limit-burst 10
++ -I ufw-before-logging-input -j LOG --log-prefix "[UFW AUDIT] "
++ -I ufw-before-logging-output -j LOG --log-prefix "[UFW AUDIT] "
++ -I ufw-before-logging-forward -j LOG --log-prefix "[UFW AUDIT] "
+## 10: logging off (rc=0)
 O Logging disabled
-## 11: --dry-run logging on (rc=0)
+- -A ufw-after-logging-input -j LOG --log-prefix "[UFW BLOCK] "
+- -A ufw-after-logging-output -j LOG --log-prefix "[UFW ALLOW] "
+- -A ufw-after-logging-forward -j LOG --log-prefix "[UFW BLOCK] "
+- -A ufw-logging-deny -m conntrack --ctstate INVALID -j LOG --log-prefix "[UFW AUDIT INVALID] "
+- -A ufw-logging-deny -j LOG --log-prefix "[UFW BLOCK] "
+- -A ufw-logging-allow -j LOG --log-prefix "[UFW ALLOW] "
+- -I ufw-before-logging-input -j LOG --log-prefix "[UFW AUDIT] "
+- -I ufw-before-logging-output -j LOG --log-prefix "[UFW AUDIT] "
+- -I ufw-before-logging-forward -j LOG --log-prefix "[UFW AUDIT] "
++ -I ufw-user-logging-input -j RETURN
++ -I ufw-user-logging-output -j RETURN
++ -I ufw-user-logging-forward -j RETURN
+- -A ufw-user-limit -m limit --limit 3/minute -j LOG --log-prefix "[UFW LIMIT BLOCK] "
+## 11: logging on (rc=0)
 O Logging enabled
-## 12: --dry-run logging medium (rc=0)
+- -I ufw-user-logging-input -j RETURN
+- -I ufw-user-logging-output -j RETURN
+- -I ufw-user-logging-forward -j RETURN
++ -A ufw-after-logging-input -j LOG --log-prefix "[UFW BLOCK] " -m limit --limit 3/min --limit-burst 10
++ -A ufw-after-logging-forward -j LOG --log-prefix "[UFW BLOCK] " -m limit --limit 3/min --limit-burst 10
++ -I ufw-logging-deny -m conntrack --ctstate INVALID -j RETURN -m limit --limit 3/min --limit-burst 10
++ -A ufw-logging-deny -j LOG --log-prefix "[UFW BLOCK] " -m limit --limit 3/min --limit-burst 10
++ -A ufw-logging-allow -j LOG --log-prefix "[UFW ALLOW] " -m limit --limit 3/min --limit-burst 10
++ -A ufw-user-limit -m limit --limit 3/minute -j LOG --log-prefix "[UFW LIMIT BLOCK] "
+## 12: logging medium (rc=0)
 O Logging enabled
-## 13: --dry-run logging on (rc=0)
++ -A ufw-after-logging-output -j LOG --log-prefix "[UFW ALLOW] " -m limit --limit 3/min --limit-burst 10
+- -I ufw-logging-deny -m conntrack --ctstate INVALID -j RETURN -m limit --limit 3/min --limit-burst 10
++ -A ufw-logging-deny -m conntrack --ctstate INVALID -j LOG --log-prefix "[UFW AUDIT INVALID] " -m limit --limit 3/min --limit-burst 10
++ -I ufw-before-logging-input -j LOG --log-prefix "[UFW AUDIT] " -m conntrack --ctstate NEW -m limit --limit 3/min --limit-burst 10
++ -I ufw-before-logging-output -j LOG --log-prefix "[UFW AUDIT] " -m conntrack --ctstate NEW -m limit --limit 3/min --limit-burst 10
++ -I ufw-before-logging-forward -j LOG --log-prefix "[UFW AUDIT] " -m conntrack --ctstate NEW -m limit --limit 3/min --limit-burst 10
+## 13: logging on (rc=0)
 O Logging enabled
 ## 14: allow log 23 (rc=0)
 O Rules updated
++ 
 + ### tuple ### allow_log any 23 0.0.0.0/0 any 0.0.0.0/0 in
 + -A ufw-user-logging-input -p tcp --dport 23 -m conntrack --ctstate NEW -m limit --limit 3/min --limit-burst 10 -j LOG --log-prefix "[UFW ALLOW] "
 + -A ufw-user-logging-input -p tcp --dport 23 -j RETURN
@@ -37,13 +166,6 @@ O Rules updated
 + -A ufw-user-logging-input -p udp --dport 23 -j RETURN
 + -A ufw-user-input -p udp --dport 23 -j ufw-user-logging-input
 + -A ufw-user-input -p udp --dport 23 -j ACCEPT
-+ 
-+ -A ufw-after-logging-output -j LOG --log-prefix "[UFW ALLOW] " -m limit --limit 3/min --limit-burst 10
-- -I ufw-logging-deny -m conntrack --ctstate INVALID -j RETURN -m limit --limit 3/min --limit-burst 10
-+ -A ufw-logging-deny -m conntrack --ctstate INVALID -j LOG --log-prefix "[UFW AUDIT INVALID] " -m limit --limit 3/min --limit-burst 10
-+ -I ufw-before-logging-input -j LOG --log-prefix "[UFW AUDIT] " -m conntrack --ctstate NEW -m limit --limit 3/min --limit-burst 10
-+ -I ufw-before-logging-output -j LOG --log-prefix "[UFW AUDIT] " -m conntrack --ctstate NEW -m limit --limit 3/min --limit-burst 10
-+ -I ufw-before-logging-forward -j LOG --log-prefix "[UFW AUDIT] " -m conntrack --ctstate NEW -m limit --limit 3/min --limit-burst 10
 ## 15: allow log smtp (rc=0)
 O Rules updated
 + ### tuple ### allow_log tcp 25 0.0.0.0/0 any 0.0.0.0/0 in

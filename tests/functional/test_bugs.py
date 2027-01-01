@@ -147,7 +147,7 @@ class BugsTests(FunctionalTestCase):
         # Bug #480789: 'INVALID -j RETURN' present in logging-deny only for low/on
         self.set_default("IPV6", "yes")
         for i in ("low", "on", "medium", "high", "full"):
-            self.assert_ok("--dry-run", "logging", i)
+            self.assert_ok("logging", i)
             should = i in ("low", "on")
             self.assert_ok("allow", "13")
             for path in (self.user_rules, self.user6_rules):

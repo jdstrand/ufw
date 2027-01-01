@@ -1,58 +1,58 @@
 TESTING LOGLEVELS
-0: --dry-run logging off
+0: logging off
 
 
 LOGLEVEL=off
-1: --dry-run logging low
+1: logging low
 
 
 LOGLEVEL=low
-2: --dry-run logging medium
+2: logging medium
 
 
 LOGLEVEL=medium
-3: --dry-run logging high
+3: logging high
 
 
 LOGLEVEL=high
-4: --dry-run logging full
+4: logging full
 
 
 LOGLEVEL=full
-5: --dry-run logging OFF
+5: logging OFF
 
 
 LOGLEVEL=off
-6: --dry-run logging LOW
+6: logging LOW
 
 
 LOGLEVEL=low
-7: --dry-run logging MEDIUM
+7: logging MEDIUM
 
 
 LOGLEVEL=medium
-8: --dry-run logging HIGH
+8: logging HIGH
 
 
 LOGLEVEL=high
-9: --dry-run logging FULL
+9: logging FULL
 
 
 LOGLEVEL=full
 TESTING LOGLEVELS ('on')
-10: --dry-run logging off
+10: logging off
 
 
 LOGLEVEL=off
-11: --dry-run logging on
+11: logging on
 
 
 LOGLEVEL=low
-12: --dry-run logging medium
+12: logging medium
 
 
 LOGLEVEL=medium
-13: --dry-run logging on
+13: logging on
 
 
 LOGLEVEL=medium

@@ -65,7 +65,7 @@ O   svnserve
 + 
 ## 4: default deny (rc=1)
 ## 5: logging medium (rc=1)
-## 6: --dry-run logging low (rc=0)
+## 6: logging low (rc=0)
 O Logging enabled
 ## 7: allow 13 (rc=0)
 O Rules updated
@@ -89,7 +89,7 @@ O Rules updated (v6)
 -6 -A ufw6-user-input -p tcp --dport 13 -j ACCEPT
 -6 -A ufw6-user-input -p udp --dport 13 -j ACCEPT
 -6 
-## 9: --dry-run logging on (rc=0)
+## 9: logging on (rc=0)
 O Logging enabled
 ## 10: allow 13 (rc=0)
 O Rules updated
@@ -113,8 +113,20 @@ O Rules updated (v6)
 -6 -A ufw6-user-input -p tcp --dport 13 -j ACCEPT
 -6 -A ufw6-user-input -p udp --dport 13 -j ACCEPT
 -6 
-## 12: --dry-run logging medium (rc=0)
+## 12: logging medium (rc=0)
 O Logging enabled
++ -A ufw-after-logging-output -j LOG --log-prefix "[UFW ALLOW] " -m limit --limit 3/min --limit-burst 10
+- -I ufw-logging-deny -m conntrack --ctstate INVALID -j RETURN -m limit --limit 3/min --limit-burst 10
++ -A ufw-logging-deny -m conntrack --ctstate INVALID -j LOG --log-prefix "[UFW AUDIT INVALID] " -m limit --limit 3/min --limit-burst 10
++ -I ufw-before-logging-input -j LOG --log-prefix "[UFW AUDIT] " -m conntrack --ctstate NEW -m limit --limit 3/min --limit-burst 10
++ -I ufw-before-logging-output -j LOG --log-prefix "[UFW AUDIT] " -m conntrack --ctstate NEW -m limit --limit 3/min --limit-burst 10
++ -I ufw-before-logging-forward -j LOG --log-prefix "[UFW AUDIT] " -m conntrack --ctstate NEW -m limit --limit 3/min --limit-burst 10
++6 -A ufw6-after-logging-output -j LOG --log-prefix "[UFW ALLOW] " -m limit --limit 3/min --limit-burst 10
+-6 -I ufw6-logging-deny -m conntrack --ctstate INVALID -j RETURN -m limit --limit 3/min --limit-burst 10
++6 -A ufw6-logging-deny -m conntrack --ctstate INVALID -j LOG --log-prefix "[UFW AUDIT INVALID] " -m limit --limit 3/min --limit-burst 10
++6 -I ufw6-before-logging-input -j LOG --log-prefix "[UFW AUDIT] " -m conntrack --ctstate NEW -m limit --limit 3/min --limit-burst 10
++6 -I ufw6-before-logging-output -j LOG --log-prefix "[UFW AUDIT] " -m conntrack --ctstate NEW -m limit --limit 3/min --limit-burst 10
++6 -I ufw6-before-logging-forward -j LOG --log-prefix "[UFW AUDIT] " -m conntrack --ctstate NEW -m limit --limit 3/min --limit-burst 10
 ## 13: allow 13 (rc=0)
 O Rules updated
 O Rules updated (v6)
@@ -122,22 +134,10 @@ O Rules updated (v6)
 + -A ufw-user-input -p tcp --dport 13 -j ACCEPT
 + -A ufw-user-input -p udp --dport 13 -j ACCEPT
 + 
-+ -A ufw-after-logging-output -j LOG --log-prefix "[UFW ALLOW] " -m limit --limit 3/min --limit-burst 10
-- -I ufw-logging-deny -m conntrack --ctstate INVALID -j RETURN -m limit --limit 3/min --limit-burst 10
-+ -A ufw-logging-deny -m conntrack --ctstate INVALID -j LOG --log-prefix "[UFW AUDIT INVALID] " -m limit --limit 3/min --limit-burst 10
-+ -I ufw-before-logging-input -j LOG --log-prefix "[UFW AUDIT] " -m conntrack --ctstate NEW -m limit --limit 3/min --limit-burst 10
-+ -I ufw-before-logging-output -j LOG --log-prefix "[UFW AUDIT] " -m conntrack --ctstate NEW -m limit --limit 3/min --limit-burst 10
-+ -I ufw-before-logging-forward -j LOG --log-prefix "[UFW AUDIT] " -m conntrack --ctstate NEW -m limit --limit 3/min --limit-burst 10
 +6 ### tuple ### allow any 13 ::/0 any ::/0 in
 +6 -A ufw6-user-input -p tcp --dport 13 -j ACCEPT
 +6 -A ufw6-user-input -p udp --dport 13 -j ACCEPT
 +6 
-+6 -A ufw6-after-logging-output -j LOG --log-prefix "[UFW ALLOW] " -m limit --limit 3/min --limit-burst 10
--6 -I ufw6-logging-deny -m conntrack --ctstate INVALID -j RETURN -m limit --limit 3/min --limit-burst 10
-+6 -A ufw6-logging-deny -m conntrack --ctstate INVALID -j LOG --log-prefix "[UFW AUDIT INVALID] " -m limit --limit 3/min --limit-burst 10
-+6 -I ufw6-before-logging-input -j LOG --log-prefix "[UFW AUDIT] " -m conntrack --ctstate NEW -m limit --limit 3/min --limit-burst 10
-+6 -I ufw6-before-logging-output -j LOG --log-prefix "[UFW AUDIT] " -m conntrack --ctstate NEW -m limit --limit 3/min --limit-burst 10
-+6 -I ufw6-before-logging-forward -j LOG --log-prefix "[UFW AUDIT] " -m conntrack --ctstate NEW -m limit --limit 3/min --limit-burst 10
 ## 14: delete allow 13 (rc=0)
 O Rules updated
 O Rules updated (v6)
@@ -149,15 +149,8 @@ O Rules updated (v6)
 -6 -A ufw6-user-input -p tcp --dport 13 -j ACCEPT
 -6 -A ufw6-user-input -p udp --dport 13 -j ACCEPT
 -6 
-## 15: --dry-run logging high (rc=0)
+## 15: logging high (rc=0)
 O Logging enabled
-## 16: allow 13 (rc=0)
-O Rules updated
-O Rules updated (v6)
-+ ### tuple ### allow any 13 0.0.0.0/0 any 0.0.0.0/0 in
-+ -A ufw-user-input -p tcp --dport 13 -j ACCEPT
-+ -A ufw-user-input -p udp --dport 13 -j ACCEPT
-+ 
 - -A ufw-after-logging-input -j LOG --log-prefix "[UFW BLOCK] " -m limit --limit 3/min --limit-burst 10
 - -A ufw-after-logging-output -j LOG --log-prefix "[UFW ALLOW] " -m limit --limit 3/min --limit-burst 10
 - -A ufw-after-logging-forward -j LOG --log-prefix "[UFW BLOCK] " -m limit --limit 3/min --limit-burst 10
@@ -176,10 +169,6 @@ O Rules updated (v6)
 + -I ufw-before-logging-input -j LOG --log-prefix "[UFW AUDIT] " -m limit --limit 3/min --limit-burst 10
 + -I ufw-before-logging-output -j LOG --log-prefix "[UFW AUDIT] " -m limit --limit 3/min --limit-burst 10
 + -I ufw-before-logging-forward -j LOG --log-prefix "[UFW AUDIT] " -m limit --limit 3/min --limit-burst 10
-+6 ### tuple ### allow any 13 ::/0 any ::/0 in
-+6 -A ufw6-user-input -p tcp --dport 13 -j ACCEPT
-+6 -A ufw6-user-input -p udp --dport 13 -j ACCEPT
-+6 
 -6 -A ufw6-after-logging-input -j LOG --log-prefix "[UFW BLOCK] " -m limit --limit 3/min --limit-burst 10
 -6 -A ufw6-after-logging-output -j LOG --log-prefix "[UFW ALLOW] " -m limit --limit 3/min --limit-burst 10
 -6 -A ufw6-after-logging-forward -j LOG --log-prefix "[UFW BLOCK] " -m limit --limit 3/min --limit-burst 10
@@ -198,6 +187,17 @@ O Rules updated (v6)
 +6 -I ufw6-before-logging-input -j LOG --log-prefix "[UFW AUDIT] " -m limit --limit 3/min --limit-burst 10
 +6 -I ufw6-before-logging-output -j LOG --log-prefix "[UFW AUDIT] " -m limit --limit 3/min --limit-burst 10
 +6 -I ufw6-before-logging-forward -j LOG --log-prefix "[UFW AUDIT] " -m limit --limit 3/min --limit-burst 10
+## 16: allow 13 (rc=0)
+O Rules updated
+O Rules updated (v6)
++ ### tuple ### allow any 13 0.0.0.0/0 any 0.0.0.0/0 in
++ -A ufw-user-input -p tcp --dport 13 -j ACCEPT
++ -A ufw-user-input -p udp --dport 13 -j ACCEPT
++ 
++6 ### tuple ### allow any 13 ::/0 any ::/0 in
++6 -A ufw6-user-input -p tcp --dport 13 -j ACCEPT
++6 -A ufw6-user-input -p udp --dport 13 -j ACCEPT
++6 
 ## 17: delete allow 13 (rc=0)
 O Rules updated
 O Rules updated (v6)
@@ -209,8 +209,20 @@ O Rules updated (v6)
 -6 -A ufw6-user-input -p tcp --dport 13 -j ACCEPT
 -6 -A ufw6-user-input -p udp --dport 13 -j ACCEPT
 -6 
-## 18: --dry-run logging full (rc=0)
+## 18: logging full (rc=0)
 O Logging enabled
+- -I ufw-before-logging-input -j LOG --log-prefix "[UFW AUDIT] " -m limit --limit 3/min --limit-burst 10
+- -I ufw-before-logging-output -j LOG --log-prefix "[UFW AUDIT] " -m limit --limit 3/min --limit-burst 10
+- -I ufw-before-logging-forward -j LOG --log-prefix "[UFW AUDIT] " -m limit --limit 3/min --limit-burst 10
++ -I ufw-before-logging-input -j LOG --log-prefix "[UFW AUDIT] "
++ -I ufw-before-logging-output -j LOG --log-prefix "[UFW AUDIT] "
++ -I ufw-before-logging-forward -j LOG --log-prefix "[UFW AUDIT] "
+-6 -I ufw6-before-logging-input -j LOG --log-prefix "[UFW AUDIT] " -m limit --limit 3/min --limit-burst 10
+-6 -I ufw6-before-logging-output -j LOG --log-prefix "[UFW AUDIT] " -m limit --limit 3/min --limit-burst 10
+-6 -I ufw6-before-logging-forward -j LOG --log-prefix "[UFW AUDIT] " -m limit --limit 3/min --limit-burst 10
++6 -I ufw6-before-logging-input -j LOG --log-prefix "[UFW AUDIT] "
++6 -I ufw6-before-logging-output -j LOG --log-prefix "[UFW AUDIT] "
++6 -I ufw6-before-logging-forward -j LOG --log-prefix "[UFW AUDIT] "
 ## 19: allow 13 (rc=0)
 O Rules updated
 O Rules updated (v6)
@@ -218,22 +230,10 @@ O Rules updated (v6)
 + -A ufw-user-input -p tcp --dport 13 -j ACCEPT
 + -A ufw-user-input -p udp --dport 13 -j ACCEPT
 + 
-- -I ufw-before-logging-input -j LOG --log-prefix "[UFW AUDIT] " -m limit --limit 3/min --limit-burst 10
-- -I ufw-before-logging-output -j LOG --log-prefix "[UFW AUDIT] " -m limit --limit 3/min --limit-burst 10
-- -I ufw-before-logging-forward -j LOG --log-prefix "[UFW AUDIT] " -m limit --limit 3/min --limit-burst 10
-+ -I ufw-before-logging-input -j LOG --log-prefix "[UFW AUDIT] "
-+ -I ufw-before-logging-output -j LOG --log-prefix "[UFW AUDIT] "
-+ -I ufw-before-logging-forward -j LOG --log-prefix "[UFW AUDIT] "
 +6 ### tuple ### allow any 13 ::/0 any ::/0 in
 +6 -A ufw6-user-input -p tcp --dport 13 -j ACCEPT
 +6 -A ufw6-user-input -p udp --dport 13 -j ACCEPT
 +6 
--6 -I ufw6-before-logging-input -j LOG --log-prefix "[UFW AUDIT] " -m limit --limit 3/min --limit-burst 10
--6 -I ufw6-before-logging-output -j LOG --log-prefix "[UFW AUDIT] " -m limit --limit 3/min --limit-burst 10
--6 -I ufw6-before-logging-forward -j LOG --log-prefix "[UFW AUDIT] " -m limit --limit 3/min --limit-burst 10
-+6 -I ufw6-before-logging-input -j LOG --log-prefix "[UFW AUDIT] "
-+6 -I ufw6-before-logging-output -j LOG --log-prefix "[UFW AUDIT] "
-+6 -I ufw6-before-logging-forward -j LOG --log-prefix "[UFW AUDIT] "
 ## 20: delete allow 13 (rc=0)
 O Rules updated
 O Rules updated (v6)

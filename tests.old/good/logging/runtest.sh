@@ -21,13 +21,13 @@ source "$TESTPATH/../testlib.sh"
 
 echo "TESTING LOGLEVELS" >> $TESTTMP/result
 for i in off low medium high full OFF LOW MEDIUM HIGH FULL; do
-    do_cmd "0" null --dry-run logging $i
+    do_cmd "0" null logging $i
     egrep "^LOGLEVEL=" $TESTPATH/etc/ufw/ufw.conf >> $TESTTMP/result
 done
 
 echo "TESTING LOGLEVELS ('on')" >> $TESTTMP/result
 for i in off on medium on; do
-    do_cmd "0" null --dry-run logging $i
+    do_cmd "0" null logging $i
     egrep "^LOGLEVEL=" $TESTPATH/etc/ufw/ufw.conf >> $TESTTMP/result
 done
 

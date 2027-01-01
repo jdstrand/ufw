@@ -206,20 +206,6 @@ O Rules updated
 + -A ufw-user-input -p tcp --dport 80 -j ACCEPT
 + -A ufw-user-input -p udp --dport 80 -j ACCEPT
 + 
-- -A ufw-after-logging-input -j LOG --log-prefix "[UFW BLOCK] " -m limit --limit 3/min --limit-burst 10
-- -A ufw-after-logging-forward -j LOG --log-prefix "[UFW BLOCK] " -m limit --limit 3/min --limit-burst 10
-- -I ufw-logging-deny -m conntrack --ctstate INVALID -j RETURN -m limit --limit 3/min --limit-burst 10
-- -A ufw-logging-deny -j LOG --log-prefix "[UFW BLOCK] " -m limit --limit 3/min --limit-burst 10
-- -A ufw-logging-allow -j LOG --log-prefix "[UFW ALLOW] " -m limit --limit 3/min --limit-burst 10
-+ -A ufw-after-logging-input -j LOG --log-prefix "[UFW BLOCK] "
-+ -A ufw-after-logging-output -j LOG --log-prefix "[UFW ALLOW] "
-+ -A ufw-after-logging-forward -j LOG --log-prefix "[UFW BLOCK] "
-+ -A ufw-logging-deny -m conntrack --ctstate INVALID -j LOG --log-prefix "[UFW AUDIT INVALID] "
-+ -A ufw-logging-deny -j LOG --log-prefix "[UFW BLOCK] "
-+ -A ufw-logging-allow -j LOG --log-prefix "[UFW ALLOW] "
-+ -I ufw-before-logging-input -j LOG --log-prefix "[UFW AUDIT] "
-+ -I ufw-before-logging-output -j LOG --log-prefix "[UFW AUDIT] "
-+ -I ufw-before-logging-forward -j LOG --log-prefix "[UFW AUDIT] "
 ## 51: --dry-run insert 1 allow 53 (rc=0)
 R ### tuple ### allow any 53 0.0.0.0/0 any 0.0.0.0/0 in
 R -A ufw-user-input -p tcp --dport 53 -j ACCEPT
@@ -230,10 +216,10 @@ R -A ufw-user-input -p udp --dport 80 -j ACCEPT
 O Rules updated
 ## 52: delete allow 80 (rc=0)
 O Rules updated
-- 
 - ### tuple ### allow any 80 0.0.0.0/0 any 0.0.0.0/0 in
 - -A ufw-user-input -p tcp --dport 80 -j ACCEPT
 - -A ufw-user-input -p udp --dport 80 -j ACCEPT
+- 
 ## 53: --dry-run allow in 53 (rc=0)
 R ### tuple ### allow any 53 0.0.0.0/0 any 0.0.0.0/0 in
 R -A ufw-user-input -p tcp --dport 53 -j ACCEPT
@@ -263,9 +249,9 @@ R -A ufw-user-input -p udp --dport 53 -j ACCEPT
 O Rules updated
 ## 56: deny to any port 80 from any proto tcp (rc=0)
 O Rules updated
-+ 
 + ### tuple ### deny tcp 80 0.0.0.0/0 any 0.0.0.0/0 in
 + -A ufw-user-input -p tcp --dport 80 -j DROP
++ 
 ## 57: --dry-run insert 1 deny to any port 53 from any proto udp (rc=0)
 R ### tuple ### deny udp 53 0.0.0.0/0 any 0.0.0.0/0 in
 R -A ufw-user-input -p udp --dport 53 -j DROP
@@ -274,9 +260,9 @@ R -A ufw-user-input -p tcp --dport 80 -j DROP
 O Rules updated
 ## 58: delete deny to any port 80 from any proto tcp (rc=0)
 O Rules updated
-- 
 - ### tuple ### deny tcp 80 0.0.0.0/0 any 0.0.0.0/0 in
 - -A ufw-user-input -p tcp --dport 80 -j DROP
+- 
 ## 59: --dry-run deny out to any port 53 from any proto udp (rc=0)
 R ### tuple ### deny udp 53 0.0.0.0/0 any 0.0.0.0/0 out
 R -A ufw-user-output -p udp --dport 53 -j DROP
